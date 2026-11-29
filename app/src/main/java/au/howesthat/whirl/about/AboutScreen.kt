@@ -90,7 +90,7 @@ fun AboutScreen(navIcon: NavIcon, onOpenThread: (String) -> Unit) {
 @Composable
 private fun Link(title: String, summary: String, onClick: () -> Unit) {
     ListItem(
-        headlineContent = { Text(title) },
+        content = { Text(title) },
         supportingContent = { Text(summary) },
         modifier = Modifier.clickable(onClick = onClick),
     )

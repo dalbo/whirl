@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,23 +29,21 @@ fun PagePickerDialog(
     onFirstUnread: () -> Unit = {},
     onPick: (Int) -> Unit,
 ) {
-    var value by remember { mutableFloatStateOf(current.toFloat()) }
-    val page = value.roundToInt().coerceIn(1, pageCount)
+    // Discrete steps only while they stay usable; beyond that the slider is continuous and rounds.
+    val slider = rememberSliderState(current.toFloat(), steps = if (pageCount <= 100) pageCount - 2 else 0, trackRange = 1f..pageCount.toFloat())
+    val page = slider.value.roundToInt().coerceIn(1, pageCount)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.go_to_page)) },
         text = {
             Column {
                 Text(stringResource(R.string.page_of, page, pageCount), style = MaterialTheme.typography.titleMedium)
-                // Discrete steps only while they stay usable; beyond that the slider is continuous and rounds.
                 val label = stringResource(R.string.page_of, page, pageCount)
                 Slider(
-                    value = value,
-                    onValueChange = { value = it },
+                    state = slider,
+                    onValueChange = { slider.value = it },
                     // TalkBack reads "Page N of M" rather than a percentage.
                     modifier = Modifier.semantics { stateDescription = label },
-                    valueRange = 1f..pageCount.toFloat(),
-                    steps = if (pageCount <= 100) pageCount - 2 else 0,
                 )
                 // A watched thread's unread posts, as Whirlpool highlights their page in its page list.
                 firstUnreadPage?.let { TextButton(onClick = onFirstUnread) { Text(stringResource(R.string.first_unread_page, it)) } }

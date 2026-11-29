@@ -88,7 +88,7 @@ private fun PartsDialog(nav: PartsNav, onDismiss: () -> Unit, onPick: (ThreadPar
             LazyColumn(state = list) {
                 items(nav.all, key = { it.number }) { part ->
                     ListItem(
-                        headlineContent = { Text(stringResource(R.string.part_n, part.number)) },
+                        content = { Text(stringResource(R.string.part_n, part.number)) },
                         trailingContent = if (part.isCurrent) {
                             { Icon(Icons.Default.Check, stringResource(R.string.part_current)) }
                         } else {
