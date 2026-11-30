@@ -2,6 +2,7 @@ package au.howesthat.whirl.core.whirlcode
 
 import au.howesthat.whirl.core.model.Block
 import au.howesthat.whirl.core.model.Inline
+import au.howesthat.whirl.core.model.ListItem
 import au.howesthat.whirl.core.model.PostBody
 
 /**
@@ -55,15 +56,29 @@ object Quote {
                 is Block.QuoteAttribution -> Unit
                 is Block.Quote -> if (block.kind == null) out += Block.Quote(null, ownWords(block.blocks)) // an indent is the poster's
                 is Block.Paragraph -> {
-                    val own = block.inlines.filterNot(::isQuoted).dropWhile { it == Inline.LineBreak }.dropLastWhile { it == Inline.LineBreak }
+                    val own = ownInlines(block.inlines).dropWhile { it == Inline.LineBreak }.dropLastWhile { it == Inline.LineBreak }
                     val onlyQuote = own.all { it == Inline.LineBreak || (it is Inline.Text && it.text.isBlank()) }
                     // A paragraph that is all quote belongs to the attribution before it.
                     if (!onlyQuote) out += Block.Paragraph(trimLines(own))
                 }
+                // Their quoted spans come out of list items and table cells too: one left inside the `["…"]` the item
+                // is quoted in would close it early.
+                is Block.ListBlock -> out += ownList(block)
+                is Block.Table -> out += Block.Table(block.rows.map { row -> row.map { it.copy(inlines = trimLines(ownInlines(it.inlines))) } })
                 else -> out += block
             }
         }
         return out
+    }
+
+    private fun ownList(list: Block.ListBlock): Block.ListBlock =
+        list.copy(items = list.items.map { ListItem(trimLines(ownInlines(it.inlines)), it.sublists.map(::ownList)) })
+
+    /** [inlines] without the quoted ones, inside spoilers too; a spoiler left empty goes. */
+    private fun ownInlines(inlines: List<Inline>): List<Inline> = inlines.filterNot(::isQuoted).mapNotNull { inline ->
+        if (inline !is Inline.Spoiler) return@mapNotNull inline
+        val own = trimLines(ownInlines(inline.inlines))
+        if (own.all { it == Inline.LineBreak || (it is Inline.Text && it.text.isBlank()) }) null else inline.copy(inlines = own)
     }
 
     /**

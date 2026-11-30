@@ -150,4 +150,37 @@ class QuoteTest {
         assertEquals(Block.Rule, blocks[4])
         assertEquals(Block.Code("$ not quoted\n* nor this"), blocks[5])
     }
+
+    @Test
+    fun `a quoted span inside a list item, a table cell or a spoiler is left out too`() {
+        // Review 2026-11-30, 5: only a paragraph's own quoted spans were left out, so `* ["["their point"] my answer"]`
+        // closed at the inner `"]` and showed stray quote codes.
+        val body = PostBody(
+            listOf(
+                Block.Paragraph(listOf(Inline.Text("see "), Inline.Spoiler(listOf(Inline.Text("their spoiler", q), Inline.Text(" my spoiler"))))),
+                Block.ListBlock(
+                    ordered = false,
+                    items = listOf(
+                        ListItem(
+                            listOf(Inline.Text("their point", q), Inline.Text(" my answer")),
+                            sublists = listOf(Block.ListBlock(ordered = false, items = listOf(ListItem(listOf(Inline.Text("deeper", q), Inline.Text(" mine")))))),
+                        ),
+                        ListItem(listOf(Inline.Text("only theirs", q))),
+                    ),
+                ),
+                Block.Table(listOf(listOf(TableCell(listOf(Inline.Text("their cell", q), Inline.Text(" my cell"))), TableCell(listOf(Inline.Text("b")))))),
+            ),
+        )
+        val code = Quote.of(1, "Someone", body)
+        assertEquals(
+            "@1 Someone writes...\n\n[\"see [_my spoiler_]\"]\n\n* [\"my answer\"]\n** [\"mine\"]\n\n| [\"my cell\"] | [\"b\"]",
+            code,
+        )
+        val blocks = rendered(code)
+        assertEquals(listOf(Inline.Text("see ", q), Inline.Spoiler(listOf(Inline.Text("my spoiler", q)))), (blocks[1] as Block.Paragraph).inlines)
+        val list = blocks[2] as Block.ListBlock
+        assertEquals(listOf(Inline.Text("my answer", q)), list.items.single().inlines)
+        assertEquals(listOf(Inline.Text("mine", q)), list.items.single().sublists.single().items.single().inlines)
+        assertEquals(listOf(Inline.Text("my cell", q)), (blocks[3] as Block.Table).rows[0][0].inlines)
+    }
 }
