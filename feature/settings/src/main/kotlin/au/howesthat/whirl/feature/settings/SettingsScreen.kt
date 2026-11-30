@@ -284,7 +284,6 @@ private fun BackupPage(viewModel: SettingsViewModel, snackbar: SnackbarHostState
         import.launch(arrayOf(SETTINGS_FILE_TYPE, "text/*", "application/octet-stream"))
     }
 
-    var refused by remember { mutableStateOf<BackupResult?>(null) }
     val exported = stringResource(R.string.backup_exported)
     val exportFailed = stringResource(R.string.backup_export_failed)
     val imported = stringResource(R.string.backup_imported)
@@ -294,10 +293,11 @@ private fun BackupPage(viewModel: SettingsViewModel, snackbar: SnackbarHostState
                 BackupResult.Exported -> snackbar.showSnackbar(exported)
                 BackupResult.ExportFailed -> snackbar.showSnackbar(exportFailed)
                 BackupResult.Imported -> snackbar.showSnackbar(imported)
-                BackupResult.ReadFailed, is BackupResult.Refused -> refused = result
+                BackupResult.ReadFailed, is BackupResult.Refused -> Unit // [SettingsViewModel.refusal]
             }
         }
     }
+    val refused by viewModel.refusal.collectAsStateWithLifecycle()
     refused?.let { result ->
         val message = when (result) {
             is BackupResult.Refused -> when (result.problem) {
@@ -308,10 +308,10 @@ private fun BackupPage(viewModel: SettingsViewModel, snackbar: SnackbarHostState
             else -> R.string.backup_read_failed
         }
         AlertDialog(
-            onDismissRequest = { refused = null },
+            onDismissRequest = viewModel::dismissRefusal,
             title = { Text(stringResource(R.string.backup_import)) },
             text = { Text(stringResource(message)) },
-            confirmButton = { TextButton(onClick = { refused = null }) { Text(stringResource(R.string.ok)) } },
+            confirmButton = { TextButton(onClick = viewModel::dismissRefusal) { Text(stringResource(R.string.ok)) } },
         )
     }
 
@@ -339,6 +339,13 @@ private fun ImportDialog(preview: ImportPreview, onApply: () -> Unit, onCancel: 
         title = { Text(stringResource(R.string.backup_import_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (preview.applyFailed) {
+                    Text(
+                        stringResource(R.string.backup_apply_failed),
+                        Modifier.padding(bottom = 8.dp),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (preview.changesNothing) {
                     Text(stringResource(R.string.backup_import_nothing))
                 } else {

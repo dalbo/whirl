@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Android 8 and 8.1 (API 26-27; minSdk is 26). These ignore requireFlags, so the API key (datastore/account) never goes up:
-    only what is listed is backed up. Left out: the account file, whirl.db (a cache, fetched again, and the post writer's
-    drafts, deliberately not backed up) and shared prefs
-    (the check alarm, per boot). Android 9-11 use xml-v28; Android 12+ use data_extraction_rules.xml.
+    Android 8 and 8.1 (API 26-27; minSdk is 26). These ignore requireFlags, so the API key never goes up: only what is
+    listed is backed up. Left out: the account file; datastore/settings, the settings file up to v1.10, which held the
+    key up to v1.8 and still does after an update from v1.8 until the app first runs (Auto Backup does not run the
+    app's code), so a restore of a backup taken by v1.9 or v1.10 brings back no settings here; whirl.db (a cache,
+    fetched again, and the post writer's drafts, deliberately not backed up) and shared prefs (the check alarm, per
+    boot). Android 9-11 use xml-v28; Android 12+ use data_extraction_rules.xml.
     docs/plans/settings-backup.md; BackupRulesTest checks these files.
 -->
 <full-backup-content>
-    <include domain="file" path="datastore/settings.preferences_pb" />
+    <include domain="file" path="datastore/settings_v2.preferences_pb" />
     <include domain="file" path="datastore/library.preferences_pb" />
 </full-backup-content>
