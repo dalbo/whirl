@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.input.clearText
@@ -41,6 +42,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -154,7 +156,8 @@ fun FindBar(
                     placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (query.isEmpty()) null else {
                         {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Nudged in, as the search field draws its trailing icon.
+                            Row(Modifier.offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
                                 matches?.let { MatchCount(it, query) }
                                 IconButton(onClick = { state.clearText() }) { Icon(Icons.Default.Close, stringResource(R.string.find_clear)) }
                             }
@@ -164,8 +167,15 @@ fun FindBar(
                     // The keyboard's action key only hides the keyboard: the list is already filtered.
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     onKeyboardAction = { keyboard?.hide() },
+                    // The search field's pill: its container colour, and no underline.
                     shape = SearchBarDefaults.inputFieldShape,
-                    colors = SearchBarDefaults.inputFieldColors(),
+                    colors = SearchBarDefaults.colors().containerColor.let { pill ->
+                        SearchBarDefaults.inputFieldColors(focusedContainerColor = pill, unfocusedContainerColor = pill).copy(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        )
+                    },
                 )
                 actions()
             }
