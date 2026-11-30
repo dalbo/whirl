@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -262,11 +263,14 @@ private fun ThreadPager(
     // Which match next/previous last went to; starts again on a new page or query.
     var findIndex by remember(find?.page, findQuery) { mutableIntStateOf(-1) }
     val matchIds = find?.replyIds.orEmpty()
-    fun step(by: Int) {
-        val f = find ?: return
-        if (f.replyIds.isEmpty()) return
-        findIndex = if (findIndex < 0) (if (by > 0) 0 else f.replyIds.lastIndex) else (findIndex + by).mod(f.replyIds.size)
-        viewModel.showMatch(f.page, f.replyIds[findIndex])
+    // The bar is handed a lambda that reads the current step: Compose keeps the first `::step` it is given (references
+    // to one local function are equal), and that one held the matches and index from when find opened.
+    val step by rememberUpdatedState { by: Int ->
+        val f = find
+        if (f != null && f.replyIds.isNotEmpty()) {
+            findIndex = if (findIndex < 0) (if (by > 0) 0 else f.replyIds.lastIndex) else (findIndex + by).mod(f.replyIds.size)
+            viewModel.showMatch(f.page, f.replyIds[findIndex])
+        }
     }
     OnFindShortcut { if (findQuery == null) viewModel.setFindQuery("") }
 
@@ -289,7 +293,7 @@ private fun ThreadPager(
                 pageOf = pageOf,
                 matchCount = matchIds.size,
                 index = findIndex,
-                onStep = ::step,
+                onStep = { step(it) },
                 windowInsets = TopBarInsets,
             )
         } else TopAppBar(

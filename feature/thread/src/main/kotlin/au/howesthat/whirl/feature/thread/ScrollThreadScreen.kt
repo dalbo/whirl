@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -191,10 +192,14 @@ internal fun ScrollThread(
     Column(modifier) {
         val query = findQuery
         if (query != null) {
-            fun step(by: Int) {
-                if (matchIds.isEmpty()) return
-                findIndex = if (findIndex < 0) (if (by > 0) 0 else matchIds.lastIndex) else (findIndex + by).mod(matchIds.size)
-                viewModel.showMatch(matchIds[findIndex])
+            // The bar is handed a lambda that reads the current step: Compose keeps the first `::step` it is given
+            // (references to one local function are equal), and that one held the matches and index from when find
+            // opened, so next and previous did nothing.
+            val step by rememberUpdatedState { by: Int ->
+                if (matchIds.isNotEmpty()) {
+                    findIndex = if (findIndex < 0) (if (by > 0) 0 else matchIds.lastIndex) else (findIndex + by).mod(matchIds.size)
+                    viewModel.showMatch(matchIds[findIndex])
+                }
             }
             ThreadFindBar(
                 query = query,
@@ -203,7 +208,7 @@ internal fun ScrollThread(
                 pageOf = range,
                 matchCount = matchIds.size,
                 index = findIndex,
-                onStep = ::step,
+                onStep = { step(it) },
                 windowInsets = TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top),
             )
         } else TopAppBar(
