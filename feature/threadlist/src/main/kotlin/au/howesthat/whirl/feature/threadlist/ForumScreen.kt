@@ -74,6 +74,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /** A forum's thread list, optionally narrowed to a group. */
 @Serializable
@@ -209,6 +210,7 @@ fun ForumScreen(
         if (isPrivate) viewModel.privateState else viewModel.page(pager.settledPage + 1)
     }.collectAsStateWithLifecycle(ListState(null, null))
     Scaffold(
+        contentWindowInsets = KeyboardAwareInsets,
         topBar = {
             Column {
                 ListTopBar(
@@ -291,7 +293,7 @@ fun ForumScreen(
                     emptyText = stringResource(R.string.empty_forum),
                     browserUrl = viewModel.browserUrl(),
                     findQuery = query,
-                    findNoneText = R.string.find_none_on_page,
+                    findNoneText = R.string.find_none_in_forum,
                 )
             }
         }

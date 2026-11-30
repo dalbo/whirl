@@ -63,6 +63,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import javax.inject.Inject
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /** Where a news item opens: Whirlpool's redirect to the article. */
 private val urls = WhirlpoolUrls()
@@ -115,6 +116,7 @@ fun NewsScreen(navIcon: NavIcon, viewModel: NewsViewModel = hiltViewModel()) {
     val browser = rememberOpenInBrowser()
     OnFindShortcut { if (query == null) viewModel.setQuery("") }
     Scaffold(
+        contentWindowInsets = KeyboardAwareInsets,
         topBar = {
             val find = query
             if (find == null) {

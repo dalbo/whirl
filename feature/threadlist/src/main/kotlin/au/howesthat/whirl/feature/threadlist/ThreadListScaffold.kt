@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import java.time.Instant
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /**
  * Sections plus when they were fetched (null = never). [listKey] names which list this is when one screen shows several
@@ -73,6 +74,7 @@ fun ThreadListScaffold(
     val query by viewModel.query.collectAsStateWithLifecycle()
     val findQuery = query.takeIf { canFind }
     Scaffold(
+        contentWindowInsets = KeyboardAwareInsets,
         topBar = {
             Column {
                 val titleBar = @Composable {

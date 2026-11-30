@@ -67,6 +67,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
 import javax.inject.Inject
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /** A titled group of forums; [isFavourites] marks the user's own section at the top. */
 data class ForumSection(val title: String, val forums: List<ForumListItem>, val isFavourites: Boolean = false)
@@ -142,6 +143,7 @@ fun ForumsScreen(navIcon: NavIcon, onOpenForum: (ForumRef) -> Unit, onSearch: (S
 
     OnFindShortcut { if (query == null) viewModel.setQuery("") }
     Scaffold(
+        contentWindowInsets = KeyboardAwareInsets,
         topBar = {
             val find = query
             if (find == null) {
