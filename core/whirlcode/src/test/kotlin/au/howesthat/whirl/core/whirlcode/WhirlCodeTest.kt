@@ -3,6 +3,7 @@ package au.howesthat.whirl.core.whirlcode
 import au.howesthat.whirl.core.model.Block
 import au.howesthat.whirl.core.model.Inline
 import au.howesthat.whirl.core.model.PostBody
+import au.howesthat.whirl.core.model.Style
 import au.howesthat.whirl.core.scraper.PostBodyParser
 import au.howesthat.whirl.core.scraper.ThreadPageParser
 import org.jsoup.Jsoup
@@ -184,6 +185,23 @@ class WhirlCodeTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `a code opened inside a link's address stays text there, and a code can still hold a link`() {
+        // Review 2026-11-30, 19: the spoiler code ran after the link was built and put a <span> inside its href.
+        assertEquals(
+            "<p><a class=\"external\" rel=\"nofollow\" target=\"_blank\" href=\"https://x.com/a[_b\">t</a> c_]</p>",
+            WhirlCode.toHtml("<a href=\"https://x.com/a[_b\">t</a> c_]"),
+        )
+        assertEquals(
+            listOf(Block.Paragraph(listOf(Inline.Link("https://x.com/a[*b", "t"), Inline.Text(" c*]")))),
+            body("<a href=\"https://x.com/a[*b\">t</a> c*]"),
+        )
+        assertEquals(
+            listOf(Block.Paragraph(listOf(Inline.Text("a "), Inline.Link("https://e.com", "e", Style(bold = true)), Inline.Text(" b", Style(bold = true))))),
+            body("a [*<a href=\"https://e.com\">e</a> b*]"),
+        )
     }
 
     @Test
