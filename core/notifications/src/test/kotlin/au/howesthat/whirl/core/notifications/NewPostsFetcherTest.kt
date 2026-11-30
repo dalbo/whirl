@@ -27,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.io.IOException
 import java.time.Clock
 import java.time.OffsetDateTime
 import kotlin.test.assertEquals
@@ -91,6 +92,7 @@ class NewPostsFetcherTest {
         val me = page.posts.last().author.id
         val mine = fetcher.fetch(listOf(watched("97r5wzn3", unread = 2)), myUserId = me, ignoreOwn = true).values.single()
         assertTrue(mine.posts.none { it.authorId == me })
+        assertEquals(0, mine.earlier, "my own post left out is not an earlier post")
         assertEquals(1, server.requestCount)
     }
 
@@ -106,6 +108,22 @@ class NewPostsFetcherTest {
         val limited = fetcher.fetch(listOf(watched("cccc3333", unread = 2), watched("dddd4444", unread = 2)), null, false)
         assertEquals(emptyMap(), limited)
         assertEquals(3, server.requestCount, "nothing more asked of Whirlpool after a 429")
+    }
+
+    @Test
+    fun `a Cloudflare challenge or a network failure stops the rest`() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(403).addHeader("cf-mitigated", "challenge").body("").build())
+        enqueuePage()
+        assertEquals(emptyMap(), fetcher.fetch(listOf(watched("aaaa1111", unread = 2), watched("bbbb2222", unread = 2)), null, false))
+        assertEquals(1, server.requestCount, "nothing more asked of Whirlpool after a challenge")
+
+        // No network: one try, not one (and one timeout) per thread.
+        var attempts = 0
+        val offline = client.newBuilder().addInterceptor { attempts++; throw IOException("offline") }.build()
+        val offlinePages = ThreadPageRepository(WhirlpoolWeb(offline, WhirlpoolUrls(server.url("/")), RetryPolicy.NONE), db.threadPageDao(), forums, clock, Dispatchers.Default)
+        val found = NewPostsFetcher(offlinePages, Dispatchers.Default).fetch(listOf(watched("cccc3333", unread = 2), watched("dddd4444", unread = 2)), null, false)
+        assertEquals(emptyMap(), found)
+        assertEquals(1, attempts)
     }
 
     @Test
