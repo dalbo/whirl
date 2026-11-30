@@ -102,6 +102,8 @@ class ArchiveRepository internal constructor(
      * the entry page's list. Offline, the cached page holding the post, or the newest cached page, will do.
      */
     suspend fun open(id: ThreadId, number: Int? = null, forumId: Int? = null, force: Boolean = false): Opened {
+        // Opening counts as use, whether or not anything is fetched: a thread read every day is never forgotten.
+        dao.touchThread(id.value, clock.millis())
         dao.forgetBefore(clock.millis() - FORGET_AFTER.inWholeMilliseconds)
         val cached = cachedThread(id)
         try {

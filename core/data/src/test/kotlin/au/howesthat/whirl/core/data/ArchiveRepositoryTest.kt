@@ -292,6 +292,31 @@ class ArchiveRepositoryTest {
     }
 
     @Test
+    fun `a thread opened often is kept offline, and one not opened for 90 days is forgotten`() = runTest {
+        enqueue("archive_3l10nlj5_reps.html")
+        repo.loadPages(leaptel, listOf("/archive/3l10nlj5"), ArchiveRepository.Need.INDEX)
+        enqueue("thread_97r5wzn3_last.html")
+        enqueue("archive_97r5wzn3_last.html")
+        repo.open(rtx)
+        requests()
+
+        // Opened again 60 days on: the archive page is still current, so only the thread page is fetched.
+        clock.now = clock.now.plusSeconds(60L * 86_400)
+        enqueue("thread_97r5wzn3_last.html")
+        repo.open(rtx)
+        assertEquals(listOf("/thread/97r5wzn3?p=-1"), requests())
+
+        // 120 days after the archive page was fetched, 60 after it was last opened, and offline.
+        clock.now = clock.now.plusSeconds(60L * 86_400)
+        server.close()
+        val opened = repo.open(rtx)
+        assertTrue(opened.offline)
+        assertEquals("/archive/97r5wzn3-58", opened.path)
+        assertNull(repo.thread(leaptel), "not opened for 120 days")
+        assertEquals(emptySet(), repo.indexedPaths(leaptel))
+    }
+
+    @Test
     fun `nothing cached, nothing to show at once`() = runTest {
         assertNull(repo.openCached(rtx))
     }
