@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -89,6 +88,7 @@ import au.howesthat.whirl.core.ui.timeAgo
 import au.howesthat.whirl.core.ui.topBarSubtleColor
 import au.howesthat.whirl.core.ui.whirlTopBarColors
 import kotlinx.coroutines.launch
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /** The Scaffold already pads for the sides (display cutout in landscape); the bars add only the status bar. */
 private val TopBarInsets: WindowInsets
@@ -133,7 +133,7 @@ fun ThreadScreen(
     // The top bars below are drawn inside the content and pad for the status bar themselves.
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+        contentWindowInsets = KeyboardAwareInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
     ) { outer ->
         ProvideReplyDraft(draft, onWrite = write) {
             if (scroll) {
