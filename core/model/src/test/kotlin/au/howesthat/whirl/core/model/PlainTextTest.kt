@@ -39,4 +39,23 @@ class PlainTextTest {
             body.plainText(),
         )
     }
+
+    @Test
+    fun `for a notification, only the poster's own words, on a line a block`() {
+        val q = Style(quote = QuoteKind.REPLIED_USER)
+        val body = PostBody(
+            listOf(
+                Block.QuoteAttribution("BRK writes...", 5),
+                Block.Paragraph(listOf(Inline.Text("their words", q))),
+                Block.Quote(QuoteKind.REPLIED_USER, listOf(Block.Paragraph(listOf(Inline.Text("a block quote"))))),
+                Block.Paragraph(listOf(Inline.Text("Agreed,  and"), Inline.LineBreak, Inline.Text("the answer is "), Inline.Spoiler(listOf(Inline.Text("42"))))),
+                Block.Quote(null, listOf(Block.Paragraph(listOf(Inline.Text("an indent is mine"))))),
+                Block.ListBlock(ordered = false, items = listOf(ListItem(listOf(Inline.Text("a point"))))),
+                Block.Rule,
+            ),
+        )
+        assertEquals("Agreed, and the answer is (spoiler)\nan indent is mine\na point", body.notificationText())
+        assertEquals("", PostBody(body.blocks.take(3)).notificationText(), "only a quote")
+        assertEquals("Agreed, a…", PostBody(body.blocks.drop(3).take(1)).notificationText(max = 10))
+    }
 }

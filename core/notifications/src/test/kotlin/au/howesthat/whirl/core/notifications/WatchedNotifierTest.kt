@@ -58,6 +58,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import au.howesthat.whirl.core.data.WatchedStore
 import au.howesthat.whirl.core.data.AppVisits
+import au.howesthat.whirl.core.scraper.ThreadPageParser
+import au.howesthat.whirl.core.network.WhirlpoolUrls
+import au.howesthat.whirl.core.network.WhirlpoolWeb
+import au.howesthat.whirl.core.data.Choice
+import au.howesthat.whirl.core.data.ForumRepository
+import au.howesthat.whirl.core.data.ThreadPageRepository
 import au.howesthat.whirl.core.data.WatchQueue
 
 @RunWith(RobolectricTestRunner::class)
@@ -74,7 +80,11 @@ class WatchedNotifierTest {
     private val library = LibraryRepository(context, db.forumDao())
     private val queue = WatchQueue(api, store, watched, WatchSendScheduler.None, Dispatchers.Default, appScope)
     private val visits = AppVisits()
-    private val notifier = WatchedNotifier(context, settings, watched, queue, db.notifiedDao(), library, visits)
+    private val pages = ThreadPageRepository(
+        WhirlpoolWeb(WhirlpoolHttp.client("Whirl/test"), WhirlpoolUrls(server.url("/")), RetryPolicy.NONE), db.threadPageDao(),
+        ForumRepository(api, db.forumDao(), db.fetchLogDao(), Clock.systemUTC()), Clock.systemUTC(), Dispatchers.Default,
+    )
+    private val notifier = WatchedNotifier(context, settings, watched, queue, db.notifiedDao(), library, visits, NewPostsFetcher(pages, Dispatchers.Default))
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     @Before
@@ -399,6 +409,58 @@ class WatchedNotifierTest {
         notifier.sync(emptyList())
         assertNull(thread("9q684xp3"))
         assertNull(groupSummary())
+    }
+
+    private val page = File(System.getProperty("whirl.fixtures"), "html/thread_97r5wzn3_last.html").readText()
+    private val lastPost = ThreadPageParser.parse(page).posts.last()
+
+    /** The watched fixture with both threads' last-read post set so that [unread] posts of [page] are new. */
+    private fun watchedWithNewPosts(unread: Int = 2) = unreadTwo
+        .replace(Regex("\"LASTREAD\":\\s*\\d+"), "\"LASTREAD\":${lastPost.number - unread}")
+        .replace(Regex("\"UNREAD\":\\s*\\d+"), "\"UNREAD\":$unread")
+
+    private fun enqueuePage(code: Int = 200) = server.enqueue(MockResponse.Builder().code(code).body(if (code == 200) page else "").build())
+
+    @Test
+    fun `with new posts on, each thread's notification is a conversation of its new posts`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts())
+        enqueuePage()
+        enqueuePage()
+        val outcome = notifier.check()
+        assertEquals("posts 2/2", outcome.detail)
+        val n = assertNotNull(thread("9yvx1663"))
+        val style = assertNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n))
+        assertEquals("Bike Riding", style.conversationTitle.toString())
+        assertEquals(2, style.messages.size)
+        assertEquals(lastPost.author.name, style.messages.last().person?.name.toString())
+        assertTrue(alerts(n))
+        // The lock screen gets the thread and its count only.
+        val public = assertNotNull(n.publicVersion)
+        assertEquals("2 unread posts", public.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
+        assertNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(public))
+    }
+
+    @Test
+    fun `with new posts on, the summary's lines name the newest poster, and a failed page shows the count`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts(unread = 7))
+        enqueuePage()
+        enqueuePage(code = 500)
+        assertEquals("posts 1/2", notifier.check().detail)
+        val lines = lines(assertNotNull(shown()))
+        assertTrue(lines[0].startsWith("Bike Riding — ${lastPost.author.name}: "), lines[0])
+        assertEquals("Electric Vehicles (7)", lines[1])
+        assertNotNull(assertNotNull(shown()).publicVersion)
+    }
+
+    @Test
+    fun `with new posts off, no page is fetched`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.OFF) }
+        enqueue(watchedWithNewPosts())
+        assertNull(notifier.check().detail)
+        assertEquals(1, server.requestCount)
+        assertNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(assertNotNull(thread("9yvx1663"))))
     }
 
     @Test

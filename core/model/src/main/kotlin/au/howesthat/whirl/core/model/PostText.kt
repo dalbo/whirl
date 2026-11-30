@@ -79,3 +79,38 @@ fun PostBody.plainText(): String {
     }
     return blocks(blocks).joinToString("\n\n")
 }
+
+/**
+ * A post as a short text for a notification (`docs/plans/notification-posts.md`): the poster's own words, with quotes,
+ * their attributions and quote-styled text left out, a spoiler as [spoiler] (never its text), images and rules left
+ * out, each block on its own line with its spaces run together, and cut to [max] characters. Empty when the post is
+ * only a quote.
+ */
+fun PostBody.notificationText(spoiler: String = "(spoiler)", max: Int = 300): String {
+    fun inlines(list: List<Inline>): String = buildString {
+        for (inline in list) {
+            when (inline) {
+                is Inline.Text -> if (inline.style.quote == null) append(inline.text)
+                is Inline.Link -> if (inline.style.quote == null) append(inline.text)
+                Inline.LineBreak -> append(' ')
+                is Inline.Spoiler -> append(' ').append(spoiler).append(' ')
+            }
+        }
+    }
+    fun list(block: Block.ListBlock): List<String> = block.items.flatMap { item ->
+        listOf(inlines(item.inlines)) + item.sublists.flatMap(::list)
+    }
+    fun blocks(list: List<Block>): List<String> = list.flatMap { block ->
+        when (block) {
+            is Block.Paragraph -> listOf(inlines(block.inlines))
+            is Block.ListBlock -> list(block)
+            is Block.Code -> listOf(block.text)
+            // An indent is the poster's own; a reply or external quote is someone else's.
+            is Block.Quote -> if (block.kind == null) blocks(block.blocks) else emptyList()
+            is Block.Table -> block.rows.map { row -> row.joinToString(" ") { inlines(it.inlines) } }
+            is Block.QuoteAttribution, is Block.Image, Block.Rule -> emptyList()
+        }
+    }
+    val text = blocks(blocks).map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    return if (text.length <= max) text else text.take(max - 1).trimEnd() + "…"
+}
