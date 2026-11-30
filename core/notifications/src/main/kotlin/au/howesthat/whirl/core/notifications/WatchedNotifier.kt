@@ -356,15 +356,17 @@ class WatchedNotifier @Inject constructor(
     }
 
     /**
-     * A thread's new posts as a conversation: each post a message from its poster, oldest first, after "+N earlier
-     * posts" when not all of them fit. The lock screen shows only the thread and its count ([setPublicVersion]).
+     * A thread's new posts as a conversation: each post a message from its poster, oldest first, with "+N earlier posts"
+     * beside the forum when not all of them fit (as a message it would be the reader's). The lock screen shows only the
+     * thread and its count ([setPublicVersion]).
      */
     private fun NotificationCompat.Builder.conversation(thread: WatchedThread, new: NewPosts): NotificationCompat.Builder {
         val me = Person.Builder().setName(context.getString(R.string.notify_you)).build()
         val style = NotificationCompat.MessagingStyle(me).setConversationTitle(thread.title).setGroupConversation(true)
         val start = new.posts.firstNotNullOfOrNull { it.postedAt }?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: thread.lastDate.toInstant().toEpochMilli()
         if (new.earlier > 0) {
-            style.addMessage(context.resources.getQuantityString(R.plurals.notify_earlier, new.earlier, new.earlier), start - 1, null as Person?)
+            val earlier = context.resources.getQuantityString(R.plurals.notify_earlier, new.earlier, new.earlier)
+            setSubText(context.getString(R.string.notify_sub_earlier, thread.forumName, earlier))
         }
         new.posts.forEach { post ->
             val at = post.postedAt?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: start

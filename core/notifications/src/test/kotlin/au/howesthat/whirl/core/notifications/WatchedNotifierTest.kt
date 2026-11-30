@@ -91,7 +91,7 @@ class WatchedNotifierTest {
     fun setUp() = runTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         settings.signIn("k", Account(216903, "d@llin"))
-        settings.update { it.copy(watchedNotify = true, ignoreOwnRepliesWatched = false, notifyStyle = NotifyStyle.SUMMARY, notifyKeepUntilRead = false) }
+        settings.update { it.copy(watchedNotify = true, ignoreOwnRepliesWatched = false, notifyStyle = NotifyStyle.SUMMARY, notifyKeepUntilRead = false, notifyPosts = Choice.DEFAULT) }
         library.setMuted(library.mutedThreads.first(), muted = false) // one library store per JVM
     }
 
@@ -594,5 +594,19 @@ class WatchedNotifierTest {
         assertEquals(CheckHistory.KEEP, records.size)
         assertEquals(CheckHistory.KEEP + 4, records.first().outcome.unreadThreads)
         assertEquals(5, records.last().outcome.unreadThreads)
+    }
+
+    @Test
+    fun `the earlier posts are counted under the thread, not sent by the reader`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts(unread = 7))
+        enqueuePage()
+        enqueuePage()
+        notifier.check()
+        val n = assertNotNull(thread("9yvx1663"))
+        val style = assertNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n))
+        assertEquals(NewPostsFetcher.MAX_POSTS, style.messages.size, "the posts only")
+        assertTrue(style.messages.all { it.person != null }, "none from the reader")
+        assertTrue(n.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT).toString().endsWith("+2 earlier posts"))
     }
 }
