@@ -2,6 +2,8 @@ package au.howesthat.whirl.core.notifications
 
 import android.app.AlarmManager
 import android.app.Application
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.SystemClock
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -107,5 +109,21 @@ class CheckAlarmTest {
         clock.advanceMinutes(40)
         alarm.ensure(30)
         assertEquals(30, alarmInMinutes(), "no check yet: an interval from now")
+    }
+
+    @Test
+    fun `ensure arms again after a force stop took the alarm away`() = runTest {
+        alarm.armAt(clock.now.toEpochMilli() + min(30), 30)
+        // A force stop removes the alarm and its PendingIntent, but keeps the app's preferences.
+        val intent = Intent(context, CheckAlarmReceiver::class.java).setAction(CheckAlarm.ACTION_CHECK)
+        val pending = assertNotNull(PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE))
+        context.getSystemService(AlarmManager::class.java).cancel(pending)
+        pending.cancel()
+        assertNull(alarm.next(), "no alarm will fire")
+
+        clock.advanceMinutes(5)
+        alarm.ensure(30)
+        assertEquals(30, alarmInMinutes(), "no check yet: an interval from now")
+        assertEquals(clock.now.plusSeconds(30 * 60), alarm.next())
     }
 }
