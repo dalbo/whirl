@@ -224,6 +224,23 @@ class ScrollThreadViewModel @AssistedInject constructor(
                 }
                 else -> _state.update { it.copy(thread = opened.thread, note = note ?: it.note, offline = opened.offline, error = null) }
             }
+            if (force) catchUpEnd(opened)
+        }
+    }
+
+    /**
+     * After a refresh at an earlier page ([opened]), which leaves the newest archive page as it was: brings that page
+     * up to date too when it is in the window, so new posts are not missed. The thread's last page was just fetched,
+     * so this adds what it has rather than fetching again.
+     */
+    private suspend fun catchUpEnd(opened: ArchiveRepository.Opened) {
+        val end = opened.thread.pages.last().path
+        if (opened.offline || opened.path == end || _state.value.window.none { it.path == end }) return
+        val latest = archive.open(threadId, null, route.forumId)
+        val showing = _state.value.window.firstOrNull { it.path == latest.path }
+        val page = if (showing != null && latest.changed) reparsed(showing, archive.posts(threadId, latest.path)) else null
+        _state.update { s ->
+            s.copy(thread = latest.thread, window = s.window.map { if (page != null && it.path == page.path) page else it })
         }
     }
 
@@ -251,12 +268,15 @@ class ScrollThreadViewModel @AssistedInject constructor(
     /** The page after the window (after "Load earlier" dropped it). */
     fun loadLater() = extend(earlier = false)
 
+    /**
+     * Adds the page before (or after) the window. Runs after a load in progress rather than cancelling it: the opening
+     * check for new posts, say, which a tap on "Load earlier" must not stop.
+     */
     private fun extend(earlier: Boolean) {
-        val s = _state.value
-        val thread = s.thread ?: return
-        val index = if (earlier) (s.window.firstOrNull()?.index ?: return) - 1 else (s.window.lastOrNull()?.index ?: return) + 1
-        if (index !in thread.pages.indices) return
-        launchLoad(if (earlier) ScrollLoad.EARLIER else ScrollLoad.LATER) {
+        extensionOf(_state.value, earlier) ?: return
+        launchLoad(if (earlier) ScrollLoad.EARLIER else ScrollLoad.LATER, afterCurrent = true) {
+            // The load waited for may have moved the window.
+            val (thread, index) = extensionOf(_state.value, earlier) ?: return@launchLoad
             val path = thread.pages[index].path
             var posts = archive.posts(threadId, path)
             if (posts.isEmpty()) {
@@ -267,6 +287,13 @@ class ScrollThreadViewModel @AssistedInject constructor(
             val page = parsed(index, path, posts)
             _state.update { st -> st.copy(window = grow(st.window, page, earlier), error = null) }
         }
+    }
+
+    /** The thread and the index of the page just before (or after) [s]'s window, or null when there is none. */
+    private fun extensionOf(s: ScrollUiState, earlier: Boolean): Pair<ArchiveRepository.ArchiveThread, Int>? {
+        val thread = s.thread ?: return null
+        val index = if (earlier) (s.window.firstOrNull()?.index ?: return null) - 1 else (s.window.lastOrNull()?.index ?: return null) + 1
+        return if (index in thread.pages.indices) thread to index else null
     }
 
     /**
@@ -533,11 +560,17 @@ class ScrollThreadViewModel @AssistedInject constructor(
         ScrollPage(page.index, page.path, posts.map { p -> had[p.replyId]?.takeIf { it.post == p } ?: UiPost(p, PostBodyParser.parse(p.bodyHtml)) })
     }
 
-    private fun launchLoad(kind: ScrollLoad, block: suspend () -> Unit) {
-        loadJob?.cancel()
+    /**
+     * Runs [block] as the reader's one load, cancelling the load in progress, or with [afterCurrent] waiting for it to
+     * finish first (cancelling this load then cancels that one too).
+     */
+    private fun launchLoad(kind: ScrollLoad, afterCurrent: Boolean = false, block: suspend () -> Unit) {
+        val current = loadJob
+        if (!afterCurrent) current?.cancel()
         _state.update { it.copy(loading = kind) }
         val job = viewModelScope.launch {
             try {
+                if (afterCurrent) current?.join()
                 block()
             } catch (e: CancellationException) {
                 throw e
@@ -546,7 +579,20 @@ class ScrollThreadViewModel @AssistedInject constructor(
             }
         }
         loadJob = job
+        if (afterCurrent && current != null) job.invokeOnCompletion { current.cancel() }
         job.invokeOnCompletion { if (loadJob === job) _state.update { it.copy(loading = null) } }
+    }
+
+    /**
+     * The reader is leaving the screen for good (a switch to pages makes a new one): stops loading and "Search earlier
+     * pages", whose Stop button is gone, and lets the window's parsed pages go.
+     */
+    fun release() {
+        searchJob?.cancel()
+        loadJob?.cancel()
+        loadJob = null
+        parsedMatches.clear()
+        _state.value = ScrollUiState()
     }
 
     companion object {

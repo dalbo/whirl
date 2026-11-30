@@ -45,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -52,6 +53,7 @@ import java.time.Clock
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Settings › Backup's Export and Import, through the view model, with files in memory. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -162,16 +164,59 @@ class SettingsBackupViewModelTest {
         withTimeout(5_000) {
             files.written[file] = """{"app":"whirl","format":99}""".toByteArray()
             vm.importFrom(file)
-            assertEquals(BackupResult.Refused(SettingsFile.Problem.NEWER_FORMAT), vm.results.first())
+            assertEquals(BackupResult.Refused(SettingsFile.Problem.NEWER_FORMAT), vm.refusal.filterNotNull().first())
+            vm.dismissRefusal()
 
             files.written[file] = ByteArray(2 shl 20) { ' '.code.toByte() }
             vm.importFrom(file)
-            assertEquals(BackupResult.Refused(SettingsFile.Problem.TOO_LARGE), vm.results.first())
+            assertEquals(BackupResult.Refused(SettingsFile.Problem.TOO_LARGE), vm.refusal.filterNotNull().first())
+            vm.dismissRefusal()
 
             vm.importFrom(Uri.parse("content://test/missing.json"))
-            assertEquals(BackupResult.ReadFailed, vm.results.first())
+            assertEquals(BackupResult.ReadFailed, vm.refusal.filterNotNull().first())
         }
         assertNull(vm.preview.value)
+    }
+
+    @Test
+    fun `a refusal stays until dismissed, so a rotation does not lose it`() = runBlocking {
+        files.written[file] = """{"app":"whirl","format":99}""".toByteArray()
+        val vm = viewModel()
+        withTimeout(5_000) {
+            vm.importFrom(file)
+            vm.refusal.filterNotNull().first()
+        }
+        // The screen is gone and comes back (a rotation): the view model outlives it, and the reason is still there.
+        assertEquals(BackupResult.Refused(SettingsFile.Problem.NEWER_FORMAT), viewModel().refusal.value)
+        vm.dismissRefusal()
+        assertNull(vm.refusal.value)
+    }
+
+    @Test
+    fun `an Apply that cannot be stored brings the preview back, and Apply again finishes it`() = runBlocking {
+        files.written[file] = SettingsFile.write(au.howesthat.whirl.core.data.Settings(theme = ThemeMode.DARK), setOf(92), emptySet(), "1.10.0").toByteArray()
+        val vm = viewModel()
+        withTimeout(5_000) {
+            vm.importFrom(file)
+            vm.preview.filterNotNull().first()
+        }
+        // A full disk: DataStore cannot write its new file beside the old one.
+        val dir = File(context.filesDir, "datastore")
+        try {
+            assertTrue(dir.setWritable(false))
+            vm.applyImport()
+            withTimeout(5_000) { assertTrue(vm.preview.filterNotNull().first().applyFailed) }
+            assertEquals(ThemeMode.SYSTEM, settings.settings.first().theme)
+        } finally {
+            dir.setWritable(true)
+        }
+        withTimeout(5_000) {
+            vm.applyImport()
+            assertEquals(BackupResult.Imported, vm.results.first())
+        }
+        assertNull(vm.preview.value)
+        assertEquals(ThemeMode.DARK, settings.settings.first().theme)
+        assertEquals(setOf(92), library.favouriteForums.first())
     }
 
     @Test

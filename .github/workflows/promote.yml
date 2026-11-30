@@ -59,7 +59,8 @@ jobs:
             { echo "The tag has no changelogs/$code.txt"; exit 1; }
           # Production can skip the patch releases the testers had, so its notes may sum them up instead.
           if [ -n "$NOTES" ]; then
-            printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.txt"
+            # No newline added: wc -m would count it (501 for 500 characters) and Play would get it.
+            printf '%s' "$NOTES" > "$RUNNER_TEMP/notes.txt"
             [ "$(wc -m < "$RUNNER_TEMP/notes.txt")" -le 500 ] || { echo "notes are over Play's 500 characters"; exit 1; }
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"

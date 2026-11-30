@@ -18,6 +18,8 @@ import au.howesthat.whirl.core.data.WatchQueue
 import au.howesthat.whirl.core.data.WatchSendScheduler
 import au.howesthat.whirl.core.data.WatchedRepository
 import au.howesthat.whirl.core.data.WatchedStore
+import au.howesthat.whirl.core.database.ArchivePageEntity
+import au.howesthat.whirl.core.database.ArchivePostEntity
 import au.howesthat.whirl.core.database.RoomTransactor
 import au.howesthat.whirl.core.database.WhirlDatabase
 import au.howesthat.whirl.core.model.TextQuery
@@ -32,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -54,7 +57,9 @@ import java.io.File
 import java.net.UnknownHostException
 import java.time.Clock
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -68,7 +73,7 @@ class ScrollThreadViewModelTest {
     private val client = WhirlpoolHttp.client("Whirl/test").newBuilder()
         .dns { host -> if (host == "localhost" || host == "127.0.0.1") Dns.SYSTEM.lookup(host) else throw UnknownHostException(host) }
         .build()
-    private val clock = Clock.fixed(Instant.parse("2026-11-08T00:00:00Z"), ZoneOffset.UTC)
+    private val clock = TestClock(Instant.parse("2026-11-08T00:00:00Z"))
     private val api = WhirlpoolApi(client, { null }, server.url("/api/"), RetryPolicy.NONE)
     private val web = WhirlpoolWeb(client, WhirlpoolUrls(server.url("/")), RetryPolicy.NONE)
     private val forums = ForumRepository(api, db.forumDao(), db.fetchLogDao(), clock)
@@ -254,4 +259,102 @@ class ScrollThreadViewModelTest {
         val state = await { vm.state.first { it.filtered != null && it.window.isNotEmpty() } }
         assertEquals(ReaderFilter.Moderators, state.filtered!!.filter)
     }
+
+    /** The RTX archive page cut after post [last], as a cached copy from before the newer posts arrived. */
+    private fun archiveUpTo(last: Int): String {
+        val html = File(System.getProperty("whirl.fixtures"), "html/archive_97r5wzn3_last.html").readText()
+        val next = html.indexOf("data-replynum=\"${last + 1}\"")
+        return html.substring(0, html.lastIndexOf("<div id=\"rr", next)) + "</div></body></html>"
+    }
+
+    /** Archive page 57 (posts 44801 to 45600) cached whole, as if read before: two posts will do. */
+    private suspend fun cachePage57(vm: ScrollThreadViewModel) {
+        val path = vm.state.value.thread!!.pages[56].path
+        val dao = db.archiveDao()
+        dao.insertPage(ArchivePageEntity("97r5wzn3", path, 44801, 45600, fetchedAt = 0, accessedAt = 0))
+        dao.insertPosts(
+            (44801..44802).map { n ->
+                ArchivePostEntity(
+                    "97r5wzn3", path, replyId = n.toLong(), replyNum = n, userId = 1, userName = "a", userGroup = null, quip = null,
+                    postCount = null, postedText = null, postedAt = null, editedText = null, isOp = false, isDeleted = false,
+                    shortUrl = null, bodyHtml = "<p>Post $n</p>", repOf = null,
+                )
+            },
+        )
+    }
+
+    @Test
+    fun `refresh at an earlier page still adds new posts to the newest page in the window`() = runTest {
+        enqueue("thread_97r5wzn3_last.html")
+        server.enqueue(MockResponse.Builder().body(archiveUpTo(45790)).build())
+        val vm = viewModel(ThreadRoute("97r5wzn3", -1))
+        await { vm.scrollTo.filterNotNull().first() }
+        vm.scrollHandled()
+        cachePage57(vm)
+        vm.loadEarlier()
+        val both = await { vm.state.first { it.window.size == 2 && it.loading == null } }
+        assertEquals(45790, both.posts.last().post.number)
+
+        // The top of the screen is on page 57, which never changes; the thread's last page has seven new posts.
+        vm.setTopPost(44801)
+        clock.now = clock.now.plusSeconds(20) // past the refresh throttle
+        enqueue("thread_97r5wzn3_last.html")
+        vm.refresh()
+        val refreshed = await { vm.state.first { it.loading == null } }
+        assertEquals(45797, refreshed.posts.last().post.number)
+        assertEquals(both.window.first(), refreshed.window.first())
+        assertEquals(null, vm.scrollTo.value, "the reader stays where it is")
+        assertEquals(3, server.requestCount, "the thread's last page once more, and no archive page")
+    }
+
+    @Test
+    fun `Load earlier while the opening check runs waits for it rather than stopping it`() = runTest {
+        enqueue("thread_97r5wzn3_last.html")
+        server.enqueue(MockResponse.Builder().body(archiveUpTo(45790)).build())
+        val before = viewModel(ThreadRoute("97r5wzn3", -1))
+        await { before.state.first { it.window.isNotEmpty() && it.loading == null } }
+        cachePage57(before)
+
+        // Opened again later: the cached page shows at once while the check for new posts waits on the network.
+        clock.now = clock.now.plusSeconds(600)
+        server.enqueue(
+            MockResponse.Builder().body(File(System.getProperty("whirl.fixtures"), "html/thread_97r5wzn3_last.html").readText())
+                .headersDelay(500, TimeUnit.MILLISECONDS).build(),
+        )
+        val vm = viewModel(ThreadRoute("97r5wzn3", -1))
+        await { vm.state.first { it.window.isNotEmpty() } }
+        assertEquals(ScrollLoad.OPEN, vm.state.value.loading)
+        vm.loadEarlier()
+        val state = await { vm.state.first { it.loading == null } }
+        assertEquals(2, state.window.size)
+        assertEquals(45797, state.posts.last().post.number, "the check's new posts arrived")
+    }
+
+    @Test
+    fun `release stops searching earlier pages and lets the window go`() = runTest {
+        enqueue("thread_97r5wzn3_last.html")
+        enqueue("archive_97r5wzn3_last.html")
+        val vm = viewModel(ThreadRoute("97r5wzn3", -1))
+        val opened = await { vm.state.first { it.window.isNotEmpty() } }
+        await { vm.scrollTo.filterNotNull().first() }
+        val poster = opened.posts.first().post.author
+        vm.filterTo(ReaderFilter.User(poster.id, poster.name))
+        await { vm.state.first { it.filtered?.posts?.isNotEmpty() == true } }
+
+        server.enqueue(MockResponse.Builder().code(429).body("").headersDelay(300, TimeUnit.MILLISECONDS).build())
+        // The window's own search may still be finishing on another thread (the app runs both on the main thread),
+        // and can clear the progress: ask until the earlier search is seen running.
+        await { while (vm.state.value.filtered?.progress == null) { vm.searchEarlier(); delay(100) } }
+        vm.release()
+        assertEquals(ScrollUiState(), vm.state.value)
+        // The search would have stopped on the slow down here, had it still been running.
+        await { delay(600) }
+        assertEquals(ScrollUiState(), vm.state.value)
+    }
+}
+
+private class TestClock(var now: Instant) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+    override fun withZone(zone: ZoneId?): Clock = this
+    override fun instant(): Instant = now
 }

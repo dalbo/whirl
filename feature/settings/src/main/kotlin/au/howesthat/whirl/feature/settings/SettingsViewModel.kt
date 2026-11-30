@@ -56,17 +56,21 @@ internal abstract class BackupFilesModule {
     @Binds abstract fun backupFiles(files: ContentBackupFiles): BackupFiles
 }
 
-/** What a picked file would change, waiting for Apply. Counts are of favourites and mutes not already there. */
+/**
+ * What a picked file would change, waiting for Apply. Counts are of favourites and mutes not already there.
+ * [applyFailed]: the last Apply could not be stored (a full disk); Apply again stores it all.
+ */
 data class ImportPreview(
     val import: Import,
     val changes: List<SettingChange>,
     val newFavourites: Int,
     val newMutes: Int,
+    val applyFailed: Boolean = false,
 ) {
     val changesNothing: Boolean get() = changes.isEmpty() && newFavourites == 0 && newMutes == 0
 }
 
-/** One-off results of Export and Import, shown as a snackbar or (for a refused file) a dialog. */
+/** Results of Export and Import: a snackbar, or for a file not read ([refusal]) a dialog. */
 sealed interface BackupResult {
     data object Exported : BackupResult
     data object ExportFailed : BackupResult
@@ -93,7 +97,16 @@ class SettingsViewModel @Inject constructor(
     val preview: StateFlow<ImportPreview?> = _preview.asStateFlow()
 
     private val _results = Channel<BackupResult>(Channel.BUFFERED)
+    /** One-off: Exported, ExportFailed, Imported. */
     val results: Flow<BackupResult> = _results.receiveAsFlow()
+
+    private val _refusal = MutableStateFlow<BackupResult?>(null)
+    /** Why a picked file was not read (ReadFailed or Refused), until [dismissRefusal]: kept across a rotation. */
+    val refusal: StateFlow<BackupResult?> = _refusal.asStateFlow()
+
+    fun dismissRefusal() {
+        _refusal.value = null
+    }
 
     fun update(change: (Settings) -> Settings) {
         viewModelScope.launch { repository.update(change) }
@@ -136,8 +149,8 @@ class SettingsViewModel @Inject constructor(
                 }
             }
             when (read) {
-                null -> _results.send(BackupResult.ReadFailed)
-                is SettingsFile.Read.Rejected -> _results.send(BackupResult.Refused(read.problem))
+                null -> _refusal.value = BackupResult.ReadFailed
+                is SettingsFile.Read.Rejected -> _refusal.value = BackupResult.Refused(read.problem)
                 is SettingsFile.Read.Imported -> _preview.value = previewOf(read.import)
             }
         }
@@ -156,16 +169,23 @@ class SettingsViewModel @Inject constructor(
 
     /**
      * Applies the previewed import through the same stores as any change, so the notification check re-arms on a new
-     * interval as it would from the switch. Favourites and mutes are added, never removed.
+     * interval as it would from the switch. Favourites and mutes are added, never removed. A write that fails (a full
+     * disk) may leave part applied: the preview comes back, marked, and Apply again finishes it (each step is
+     * idempotent).
      */
     fun applyImport() {
         val preview = _preview.value ?: return
         _preview.value = null
         viewModelScope.launch {
             val import = preview.import
-            repository.update { import.applyTo(it) }
-            if (import.favouriteForums.isNotEmpty()) library.addFavourites(import.favouriteForums)
-            if (import.mutedThreads.isNotEmpty()) library.setMuted(import.mutedThreads, muted = true)
+            try {
+                repository.update { import.applyTo(it) }
+                if (import.favouriteForums.isNotEmpty()) library.addFavourites(import.favouriteForums)
+                if (import.mutedThreads.isNotEmpty()) library.setMuted(import.mutedThreads, muted = true)
+            } catch (_: IOException) {
+                _preview.value = preview.copy(applyFailed = true)
+                return@launch
+            }
             _results.send(BackupResult.Imported)
         }
     }

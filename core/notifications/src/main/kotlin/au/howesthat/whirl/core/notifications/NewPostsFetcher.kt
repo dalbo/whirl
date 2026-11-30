@@ -45,6 +45,10 @@ class NewPostsFetcher @Inject constructor(
                     break // Whirlpool asked us to slow down: the next check tries again.
                 } catch (e: WhirlpoolError.Maintenance) {
                     break
+                } catch (e: WhirlpoolError.Challenge) {
+                    break // Cloudflare's protection: asking for more pages would only push against it.
+                } catch (e: WhirlpoolError.Network) {
+                    break // No network: the other threads would fail too, each after its own timeout.
                 } catch (e: Exception) {
                     // This thread shows as before.
                 }
@@ -62,7 +66,10 @@ class NewPostsFetcher @Inject constructor(
         val parsed = withContext(parsing) {
             shown.map { NewPost(it.number, it.author.id, it.author.name, PostBodyParser.parse(it.bodyHtml).notificationText(), it.postedAt) }
         }
-        return NewPosts(parsed, earlier = (thread.unreadCount - shown.size).coerceAtLeast(0))
+        // Earlier: the unread posts on earlier pages, and the showable ones that did not fit. Deleted, hidden and left-out
+        // posts on this page are not earlier posts.
+        val onEarlierPages = (thread.unreadCount - posts.count { it.number > thread.lastReadPost }).coerceAtLeast(0)
+        return NewPosts(parsed, earlier = onEarlierPages + (unread.size - shown.size))
     }
 
     companion object {

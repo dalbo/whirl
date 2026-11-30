@@ -7,6 +7,7 @@ import au.howesthat.whirl.core.model.ListItem
 import au.howesthat.whirl.core.model.PostBody
 import au.howesthat.whirl.core.model.QuoteKind
 import au.howesthat.whirl.core.model.Style
+import au.howesthat.whirl.core.model.WhirlpoolSite
 
 /**
  * A parsed post back to WhirlCode, so a quote keeps the post's formatting and links (`docs/plans/post-writer.md` §3).
@@ -34,7 +35,8 @@ internal object FromBody {
             blocks(block.blocks, Context(ctx.prefix.trimEnd() + code + " ", inherited))
         }
         is Block.ListBlock -> list(block, ctx, ctx.prefix.trimEnd())
-        is Block.Code -> if ('\n' in block.text) "$$\n${block.text}\n$$" else "$ ${block.text}"
+        // A fence ends at a line of `$$`, so a block holding one is written as `$ ` lines.
+        is Block.Code -> if ('\n' in block.text && block.text.lines().none { it.trim() == "$$" }) "$$\n${block.text}\n$$" else block.text.lines().joinToString("\n") { "$ $it" }
         is Block.Rule -> "-----"
         is Block.Table -> table(block)
         is Block.Image -> null // WhirlCode has no image.
@@ -83,7 +85,7 @@ internal object FromBody {
             when (inline) {
                 Inline.LineBreak -> lines += StringBuilder()
                 is Inline.Text -> lines.last().append(styled(text(inline.text), inline.style, ctx.inherited))
-                is Inline.Link -> lines.last().append(styled(link(inline, inlines.getOrNull(i + 1)), inline.style, ctx.inherited))
+                is Inline.Link -> lines.last().append(styled(link(inline, lines.last().lastOrNull(), inlines.getOrNull(i + 1)), inline.style, ctx.inherited))
                 is Inline.Spoiler -> lines.last().append("[_").append(lines(inline.inlines, ctx).joinToString(" ")).append("_]")
             }
         }
@@ -111,19 +113,25 @@ internal object FromBody {
         return out
     }
 
-    /** A link as the site autolinks it when it would come back the same, else `<a href>`. */
-    private fun link(link: Inline.Link, next: Inline?): String {
+    /**
+     * A link as the site autolinks it when it would come back the same, else `<a href>`. [before] is the character
+     * written just before it on its line.
+     */
+    private fun link(link: Inline.Link, before: Char?, next: Inline?): String {
         val href = link.href
         val text = link.text
-        // An autolink would run on into text that follows with no space.
+        // An address is not linked straight after a word ("clickhttps://…"), and an autolink would run on into text
+        // or another bare address that follows with no space.
+        val startsClean = before == null || !(before.isLetterOrDigit() || before in "_@/.+-")
         val nextText = (next as? Inline.Text)?.text
-        val endsClean = nextText == null || nextText.first().isWhitespace() || nextText.first() in ".,;:!?)'\""
-        fun bare(address: String) = if (endsClean && Links.find(address).singleOrNull()?.value == address) address else null
+        val endsClean = next !is Inline.Link && (nextText == null || nextText.isEmpty() || nextText.first().isWhitespace() || nextText.first() in ".,;:!?)'\"")
+        fun bare(address: String) = if (startsClean && endsClean && Links.find(address).singleOrNull()?.value == address) address else null
+        val wiki = WIKI.firstOrNull { href.startsWith(it) }
         val written = when {
             href.startsWith("mailto:") && href.removePrefix("mailto:") == text -> bare(text)
             href.startsWith(GOOGLE) && href.removePrefix(GOOGLE) == text && "?]" !in text -> "[?$text?]"
-            href.startsWith(WIKI) -> {
-                val term = href.removePrefix(WIKI)
+            wiki != null -> {
+                val term = href.removePrefix(wiki)
                 if ("]]" in term || '|' in term || "]]" in text) null else if (term == text) "[[$term]]" else "[[$term|${plain(text)}]]"
             }
             href.startsWith(FORUMS) && text == href.removePrefix(FORUMS) -> bare(href)
@@ -131,13 +139,18 @@ internal object FromBody {
             href == text -> bare(href)
             else -> null
         }
-        return written ?: "<a href=\"${href.replace("\"", "%22")}\">${text(text)}</a>"
+        return written ?: when {
+            // WhirlCode has no mailto link but the bare address: where that would not link, the address as text.
+            href.startsWith("mailto:") -> text(text)
+            else -> "<a href=\"${href.replace("\"", "%22")}\">${text(text)}</a>"
+        }
     }
 
     private const val FORUMS = "https://forums.whirlpool.net.au"
     private const val WHRL = "https://whrl.pl/"
     private const val GOOGLE = "http://www.google.com.au/search?q="
-    private const val WIKI = "https://forums.whirlpool.net.au/wiki/"
+    /** A wiki code's link as the parser gives it (on the main site), and on the forums host. */
+    private val WIKI = listOf(WhirlpoolSite.MAIN + "/wiki/", "$FORUMS/wiki/")
 
     /**
      * Text as WhirlCode that reads back as the same text: anything the converter would act on is written as an entity

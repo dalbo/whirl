@@ -144,6 +144,7 @@
     <string name="backup_skipped_favourites">some favourite forums</string>
     <string name="backup_skipped_mutes">some muted threads</string>
     <string name="backup_apply">Apply</string>
+    <string name="backup_apply_failed">Couldn\'t save these settings, perhaps because the phone is full. Free some space, then tap Apply again.</string>
     <string name="backup_change">%1$s: %2$s → %3$s</string>
     <string name="backup_setting_name">%1$s › %2$s</string>
     <string name="backup_on">On</string>

@@ -32,6 +32,8 @@
         <item quantity="one">+%1$d earlier post</item>
         <item quantity="other">+%1$d earlier posts</item>
     </plurals>
+    <!-- Under a conversation notification: the forum, then how many unread posts did not fit (notify_earlier). -->
+    <string name="notify_sub_earlier">%1$s · %2$s</string>
     <string name="notify_mark_read">Mark read</string>
     <string name="notify_unwatch">Unwatch</string>
     <string name="notify_mute">Don\'t notify</string>

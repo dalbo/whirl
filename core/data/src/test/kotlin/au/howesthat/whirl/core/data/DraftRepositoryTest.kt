@@ -59,6 +59,32 @@ class DraftRepositoryTest {
     }
 
     @Test
+    fun `a save with no title keeps the stored one`() = runTest {
+        // Review 2026-11-30, 27: Write a reply before the thread's title loaded saved "" over it.
+        repo.save(nbn, "NBN", "first")
+        repo.save(nbn, "", "second")
+        assertEquals("NBN", repo.get(nbn)?.threadTitle)
+        assertEquals("second", repo.get(nbn)?.text)
+        repo.appendQuote(nbn, " ", "@1 A writes...")
+        assertEquals("NBN", repo.get(nbn)?.threadTitle)
+    }
+
+    @Test
+    fun `undo puts a deleted draft back, but never over one written since`() = runTest {
+        // Review 2026-11-30, 28: Undo in Drafts wrote the old text over what the writer beside it had saved since.
+        repo.save(nbn, "NBN", "T1")
+        val deleted = repo.get(nbn)!!
+        repo.delete(nbn)
+        repo.restore(deleted)
+        assertEquals("T1", repo.get(nbn)?.text)
+
+        repo.delete(nbn)
+        repo.save(nbn, "NBN", "T2") // the writer beside the list saves newer text
+        repo.restore(deleted)
+        assertEquals("T2", repo.get(nbn)?.text)
+    }
+
+    @Test
     fun `signing out keeps drafts`() = runTest {
         repo.save(nbn, "NBN", "mine")
         db.clearAccountData()

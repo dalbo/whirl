@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
@@ -49,6 +50,7 @@ import java.io.File
 import java.time.Clock
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.time.Duration
 import kotlin.test.assertFalse
@@ -91,7 +93,7 @@ class WatchedNotifierTest {
     fun setUp() = runTest {
         shadowOf(context).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         settings.signIn("k", Account(216903, "d@llin"))
-        settings.update { it.copy(watchedNotify = true, ignoreOwnRepliesWatched = false, notifyStyle = NotifyStyle.SUMMARY, notifyKeepUntilRead = false) }
+        settings.update { it.copy(watchedNotify = true, ignoreOwnRepliesWatched = false, notifyStyle = NotifyStyle.SUMMARY, notifyKeepUntilRead = false, notifyPosts = Choice.DEFAULT) }
         library.setMuted(library.mutedThreads.first(), muted = false) // one library store per JVM
     }
 
@@ -310,15 +312,40 @@ class WatchedNotifierTest {
         assertEquals(emptyList(), watched.watched(unreadOnly = true).first().value)
     }
 
+    /** The send is held back, so [WatchedNotifier.keepInSync] sees the action applied before it is rolled back. */
+    private fun enqueueRejected() = server.enqueue(
+        MockResponse.Builder().code(500).body(fixture("api_cmd_bogus_id_500.html")).headersDelay(500, TimeUnit.MILLISECONDS).build(),
+    )
+
     @Test
     fun `a failed button keeps the notification`() = runTest {
         enqueue(unreadTwo)
         notifier.check()
-        enqueue(fixture("api_cmd_bogus_id_500.html"), code = 500)
+        notifier.keepInSync(appScope)
+        enqueueRejected()
         enqueue(fixture("api_watched_mode1.json"))
         assertFalse(notifier.act(WatchAction.UNWATCH, listOf(ThreadId("9yvx1663"))))
-        assertNotNull(shown())
+        Thread.sleep(300) // the rollback's sync
+        assertEquals(2, lines(assertNotNull(shown())).size)
         assertEquals(2, watched.watched(unreadOnly = true).first().value.size, "rolled back")
+    }
+
+    @Test
+    fun `a failed button keeps a thread's own notification and its posts`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts())
+        enqueuePage()
+        enqueuePage()
+        notifier.check()
+        notifier.keepInSync(appScope)
+        enqueueRejected()
+        enqueue(fixture("api_watched_mode1.json"))
+        assertFalse(notifier.act(WatchAction.MARK_READ, listOf(ThreadId("9yvx1663"))))
+        Thread.sleep(300)
+        val bike = assertNotNull(thread("9yvx1663"), "back, as it was")
+        assertFalse(alerts(bike))
+        assertNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(bike))
+        assertNotNull(thread("9q684xp3"))
     }
 
     @Test
@@ -403,9 +430,11 @@ class WatchedNotifierTest {
         settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD) }
         enqueue(unreadTwo)
         notifier.check()
+        val ev = assertNotNull(thread("9q684xp3"))
         notifier.sync(cachedUnread().filter { it.id.value == "9q684xp3" })
         assertNull(thread("9yvx1663"))
-        assertFalse(alerts(assertNotNull(thread("9q684xp3"))))
+        assertTrue(ev === thread("9q684xp3"), "left as it is, not posted again")
+        assertEquals(listOf("Electric Vehicles (17527)"), lines(assertNotNull(groupSummary())))
         notifier.sync(emptyList())
         assertNull(thread("9q684xp3"))
         assertNull(groupSummary())
@@ -594,5 +623,107 @@ class WatchedNotifierTest {
         assertEquals(CheckHistory.KEEP, records.size)
         assertEquals(CheckHistory.KEEP + 4, records.first().outcome.unreadThreads)
         assertEquals(5, records.last().outcome.unreadThreads)
+    }
+
+    @Test
+    fun `in the app, a check with nothing new leaves the summary as it is`() = runTest {
+        enqueue(unreadTwo)
+        notifier.check()
+        val first = assertNotNull(shown())
+        visits.onForeground()
+        enqueue(unreadTwo)
+        notifier.check()
+        assertTrue(first === shown(), "not re-posted")
+    }
+
+    @Test
+    fun `in the app, a check posts only the thread with a new reply`() = runTest {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD) }
+        enqueue(unreadTwo)
+        notifier.check()
+        val bike = assertNotNull(thread("9yvx1663"))
+        val ev = assertNotNull(thread("9q684xp3"))
+        visits.onForeground()
+        enqueue(unreadTwo)
+        notifier.check()
+        assertTrue(bike === thread("9yvx1663"), "nothing new: not re-posted")
+        assertTrue(ev === thread("9q684xp3"))
+
+        // A newer reply in Bike Riding: posted, silently; Electric Vehicles is left as it is.
+        db.notifiedDao().put(listOf(NotifiedEntity("9yvx1663", OffsetDateTime.parse("2026-10-20T17:00:00+10:00").toInstant().toEpochMilli())))
+        enqueue(unreadTwo)
+        notifier.check()
+        val newer = assertNotNull(thread("9yvx1663"))
+        assertFalse(bike === newer)
+        assertFalse(alerts(newer))
+        assertTrue(ev === thread("9q684xp3"))
+    }
+
+    @Test
+    fun `a sync with nothing changed re-posts nothing`() = runTest {
+        enqueue(unreadTwo)
+        notifier.check()
+        val first = assertNotNull(shown())
+        notifier.sync(cachedUnread())
+        assertTrue(first === shown(), "not re-posted")
+    }
+
+    @Test
+    fun `a new process's first sync keeps the posts it does not have`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts())
+        enqueuePage()
+        enqueuePage()
+        notifier.check()
+        val bike = assertNotNull(thread("9yvx1663"))
+        val group = assertNotNull(groupSummary())
+
+        // The app opened after its process died: a new notifier, with no posts in memory, syncs at start, before the
+        // app counts as in the foreground.
+        val fresh = WatchedNotifier(context, settings, watched, queue, db.notifiedDao(), library, AppVisits(), NewPostsFetcher(pages, Dispatchers.Default))
+        fresh.sync(cachedUnread())
+        assertTrue(bike === thread("9yvx1663"), "not re-posted")
+        assertTrue(group === groupSummary())
+        assertNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(assertNotNull(thread("9yvx1663"))))
+    }
+
+    @Test
+    fun `turning new posts off takes them out of what is showing, in the app too`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts())
+        enqueuePage()
+        enqueuePage()
+        notifier.check()
+        visits.onForeground()
+        notifier.keepInSync(appScope)
+        settings.update { it.copy(notifyPosts = Choice.OFF) }
+        // The sync runs on appScope and re-posts one thread after another, then the group summary. Wait for all of it
+        // (tolerating a moment with a notification missing): waiting on the first thread alone let the asserts below race
+        // the rest of the sync on a slow CI machine.
+        fun settled(): Boolean {
+            val shown = listOf("9yvx1663", "9q684xp3").map { thread(it) }
+            return shown.all { it != null && NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) == null } &&
+                groupSummary()?.let { lines(it) } == listOf("Bike Riding (2)", "Electric Vehicles (2)")
+        }
+        withTimeout(10_000) { while (!settled()) delay(50) }
+        val bike = assertNotNull(thread("9yvx1663"))
+        assertEquals("2 unread posts", bike.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
+        assertFalse(alerts(bike))
+        assertNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(assertNotNull(thread("9q684xp3"))))
+        assertEquals(listOf("Bike Riding (2)", "Electric Vehicles (2)"), lines(assertNotNull(groupSummary())))
+    }
+
+    @Test
+    fun `the earlier posts are counted under the thread, not sent by the reader`() = runBlocking<Unit> {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD, notifyPosts = Choice.ON) }
+        enqueue(watchedWithNewPosts(unread = 7))
+        enqueuePage()
+        enqueuePage()
+        notifier.check()
+        val n = assertNotNull(thread("9yvx1663"))
+        val style = assertNotNull(NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n))
+        assertEquals(NewPostsFetcher.MAX_POSTS, style.messages.size, "the posts only")
+        assertTrue(style.messages.all { it.person != null }, "none from the reader")
+        assertTrue(n.extras.getCharSequence(NotificationCompat.EXTRA_SUB_TEXT).toString().endsWith("+2 earlier posts"))
     }
 }

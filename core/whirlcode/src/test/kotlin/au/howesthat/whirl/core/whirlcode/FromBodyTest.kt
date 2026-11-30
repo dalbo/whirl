@@ -1,6 +1,9 @@
 package au.howesthat.whirl.core.whirlcode
 
+import au.howesthat.whirl.core.model.Block
+import au.howesthat.whirl.core.model.Inline
 import au.howesthat.whirl.core.model.Post
+import au.howesthat.whirl.core.model.PostBody
 import au.howesthat.whirl.core.scraper.ArchivePageParser
 import au.howesthat.whirl.core.scraper.PostBodyParser
 import au.howesthat.whirl.core.scraper.ThreadPageParser
@@ -44,6 +47,52 @@ class FromBodyTest {
         assertEquals(emptyList(), ids - KNOWN, "see build/roundtrip-report.txt")
         assertEquals(emptySet(), KNOWN - ids.toSet(), "a known exception now survives: take it off the list")
         assertTrue(total > 2_000, "only $total posts read from the fixtures")
+    }
+
+    private fun roundTrip(vararg blocks: Block): String {
+        val body = PostBody(blocks.toList())
+        val code = WhirlCode.fromBody(body)
+        assertEquals(body, PostBodyParser.parse(WhirlCode.toHtml(code)), code)
+        return code
+    }
+
+    @Test
+    fun `a link written as its bare address only where it will link again on its own`() {
+        // Review 2026-11-30, 20: `clickhttps://x.com` is not linked (a word runs into it), and two bare links join.
+        roundTrip(Block.Paragraph(listOf(Inline.Text("click"), Inline.Link("https://x.com", "https://x.com"))))
+        roundTrip(Block.Paragraph(listOf(Inline.Link("https://x.com", "https://x.com"), Inline.Link("https://y.com", "https://y.com"))))
+        // WhirlCode has no mailto link but the bare address: one that cannot be bare is text, never a raw `<a href>`.
+        val emails = PostBody(listOf(Block.Paragraph(listOf(Inline.Text("mail "), Inline.Link("mailto:a@b.com", "a@b.com"), Inline.Link("mailto:c@d.com", "c@d.com")))))
+        assertEquals(
+            listOf(Block.Paragraph(listOf(Inline.Text("mail a@b.comc@d.com")))),
+            PostBodyParser.parse(WhirlCode.toHtml(WhirlCode.fromBody(emails))).blocks,
+        )
+        // Still bare where it links again.
+        assertEquals("see https://x.com then", roundTrip(Block.Paragraph(listOf(Inline.Text("see "), Inline.Link("https://x.com", "https://x.com"), Inline.Text(" then")))))
+    }
+
+    @Test
+    fun `a code block with a line of just two dollar signs is written as dollar lines`() {
+        // Review 2026-11-30, 21: the inner `$$` closed the fence, and the rest of the block ran on as text.
+        assertEquals("$ echo 1\n$ $$\n$ echo 2", roundTrip(Block.Code("echo 1\n$$\necho 2")))
+        assertEquals("$ a\n$  $$ \n$ b", roundTrip(Block.Code("a\n $$ \nb")))
+        assertEquals("$$\necho 1\necho 2\n$$", roundTrip(Block.Code("echo 1\necho 2")))
+    }
+
+    @Test
+    fun `a wiki link as the parser gives it is written as a wiki code`() {
+        // Review 2026-11-30, 22: parsed wiki links are on whirlpool.net.au, not the forums host, so this never matched.
+        assertEquals(
+            "see [[whirlcode]] and [[Linux|the wiki]]",
+            roundTrip(
+                Block.Paragraph(
+                    listOf(
+                        Inline.Text("see "), Inline.Link("https://whirlpool.net.au/wiki/whirlcode", "whirlcode"),
+                        Inline.Text(" and "), Inline.Link("https://whirlpool.net.au/wiki/Linux", "the wiki"),
+                    ),
+                ),
+            ),
+        )
     }
 
     private companion object {

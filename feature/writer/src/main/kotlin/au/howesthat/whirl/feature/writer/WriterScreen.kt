@@ -98,6 +98,9 @@ fun WriterScreen(route: WriterRoute, navIcon: NavIcon, onClosed: () -> Unit) {
     // survives the app being killed while the user is on the site.
     var awaitingReturn by rememberSaveable { mutableStateOf(false) }
 
+    // Back on screen (its drawer stack chosen again): another writer for the thread may have saved since.
+    LaunchedEffect(viewModel) { viewModel.onShown() }
+
     fun copyAndReply() {
         viewModel.saveNow()
         val clipboard = context.getSystemService(ClipboardManager::class.java)

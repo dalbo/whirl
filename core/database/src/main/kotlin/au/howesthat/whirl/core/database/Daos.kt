@@ -415,16 +415,31 @@ interface ArchiveDao {
     suspend fun deleteIndex(threadId: String, path: String)
 
     /**
-     * Deletes all but the [keep] most recently opened pages, never those of [openThreadId]; their posts go with them.
-     * The index stays.
+     * Keeps [openThreadId]'s pages and the [keep] most recently opened pages of other threads, deleting the rest; their
+     * posts go with them. The index stays.
      */
     @Query(
         """DELETE FROM archive_pages WHERE thread_id != :openThreadId AND rowid NOT IN
-           (SELECT rowid FROM archive_pages ORDER BY accessed_at DESC, fetched_at DESC LIMIT :keep)""",
+           (SELECT rowid FROM archive_pages WHERE thread_id != :openThreadId
+            ORDER BY accessed_at DESC, fetched_at DESC LIMIT :keep)""",
     )
     suspend fun evict(keep: Int, openThreadId: String)
 
-    /** Forgets threads not fetched since [before]: their list, index and any pages left. */
+    @Query("UPDATE archive_pages SET complete = 0 WHERE thread_id = :threadId AND path = :path")
+    suspend fun setIncomplete(threadId: String, path: String)
+
+    /** A page known to be missing posts: no longer whole, and out of the index, so it is fetched when next needed. */
+    @Transaction
+    suspend fun markPartial(threadId: String, path: String) {
+        setIncomplete(threadId, path)
+        deleteIndex(threadId, path)
+    }
+
+    /** Marks the thread opened [at] now, so [forgetBefore] keeps it ([ArchiveThreadEntity.fetchedAt]). */
+    @Query("UPDATE archive_threads SET fetched_at = :at WHERE thread_id = :threadId")
+    suspend fun touchThread(threadId: String, at: Long)
+
+    /** Forgets threads neither fetched nor opened since [before]: their list, index and any pages left. */
     @Transaction
     suspend fun forgetBefore(before: Long) {
         deleteIndexOfStale(before)
