@@ -26,6 +26,9 @@
     <string name="notify_style_summary">One for all watched threads</string>
     <string name="notify_style_per_thread">One per thread</string>
     <string name="settings_notify_keep">Keep the notification up until its threads are read</string>
+    <string name="settings_notify_posts">Show new posts in notifications</string>
+    <string name="settings_notify_posts_summary">Fetches the newest page of each thread with new replies, so the notification can show what was said</string>
+    <string name="backup_choice_default">Default</string>
     <string name="settings_data_saver">Checks wait for Wi-Fi</string>
     <string name="settings_data_saver_summary">Background mobile data is off for Whirl, or Data Saver is on, so Android checks your watched threads only on Wi-Fi. Tap to allow background data.</string>
     <string name="settings_check_history">Check history</string>

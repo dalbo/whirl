@@ -32,6 +32,11 @@ data class Settings(
     val notifyStyle: NotifyStyle = NotifyStyle.SUMMARY,
     /** The summary notification stays up when tapped, until its threads are read; off, a tap removes it. */
     val notifyKeepUntilRead: Boolean = false,
+    /**
+     * Show new posts in the notification (`docs/plans/notification-posts.md`). Read [showPostsInNotifications], not
+     * this: [Choice.DEFAULT] follows [NOTIFY_POSTS_DEFAULT], which a later version may turn on.
+     */
+    val notifyPosts: Choice = Choice.DEFAULT,
     // Threads
     val openThreadsInBrowser: Boolean = false,
     val loadPublicAtBottom: Boolean = false,
@@ -57,6 +62,32 @@ data class Settings(
         /** The API refuses `recentdays` above 366. */
         val RECENT_DAYS = listOf(1, 3, 7, 14, 30, 60, 120, 180, 365)
         val UNDO_SECONDS = listOf(3, 5, 7, 10)
+
+        /** What [Choice.DEFAULT] means for [notifyPosts] in this version. */
+        const val NOTIFY_POSTS_DEFAULT = false
+    }
+
+    /** Whether notifications show new posts: the person's choice, or this version's default if they never chose. */
+    val showPostsInNotifications: Boolean get() = notifyPosts.resolve(NOTIFY_POSTS_DEFAULT)
+}
+
+/**
+ * An on/off setting whose default may change in a later version without overriding anyone who chose. Settings store
+ * only what differs from the default, so a plain Boolean would forget an explicit "off" while the default is off, and a
+ * later default of "on" would switch that person on. [DEFAULT] is not stored; [ON] and [OFF] are, and stay.
+ */
+enum class Choice {
+    DEFAULT, ON, OFF;
+
+    fun resolve(default: Boolean): Boolean = when (this) {
+        DEFAULT -> default
+        ON -> true
+        OFF -> false
+    }
+
+    companion object {
+        /** What a switch stores: always an explicit choice. */
+        fun of(on: Boolean): Choice = if (on) ON else OFF
     }
 }
 

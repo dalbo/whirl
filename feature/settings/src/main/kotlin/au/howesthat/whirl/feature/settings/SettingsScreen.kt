@@ -59,6 +59,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import au.howesthat.whirl.core.data.Homepage
+import au.howesthat.whirl.core.data.Choice
 import au.howesthat.whirl.core.data.NotifyStyle
 import au.howesthat.whirl.core.data.PostFontSize
 import au.howesthat.whirl.core.data.Settings
@@ -189,6 +190,12 @@ fun SettingsPageScreen(
                                 update { it.copy(notifyKeepUntilRead = v) }
                             }
                         }
+                        // Stored as an explicit choice either way, so a later default never overrides it.
+                        Toggle(
+                            stringResource(R.string.settings_notify_posts),
+                            settings.showPostsInNotifications,
+                            stringResource(R.string.settings_notify_posts_summary),
+                        ) { v -> update { it.copy(notifyPosts = Choice.of(v)) } }
                     }
                     SettingRow(stringResource(R.string.settings_check_history), stringResource(R.string.settings_check_history_summary), onCheckHistory)
                 }

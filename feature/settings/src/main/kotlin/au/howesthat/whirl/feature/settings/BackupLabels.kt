@@ -7,6 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import au.howesthat.whirl.core.data.Homepage
+import au.howesthat.whirl.core.data.Choice
 import au.howesthat.whirl.core.data.NotifyStyle
 import au.howesthat.whirl.core.data.PostFontSize
 import au.howesthat.whirl.core.data.SettingChange
@@ -39,6 +40,7 @@ internal val SETTING_LABELS: Map<String, SettingLabel> = mapOf(
     "notify_interval" to SettingLabel(R.string.settings_notifications, SetupR.string.setup_notify_interval),
     "notify_style" to SettingLabel(R.string.settings_notifications, R.string.settings_notify_style),
     "notify_keep_until_read" to SettingLabel(R.string.settings_notifications, R.string.settings_notify_keep),
+    "notify_posts" to SettingLabel(R.string.settings_notifications, R.string.settings_notify_posts),
     "open_threads_in_browser" to SettingLabel(R.string.settings_threads, R.string.settings_open_in_browser),
     "load_public_at_bottom" to SettingLabel(R.string.settings_threads, R.string.settings_public_at_bottom),
     "load_private_at_bottom" to SettingLabel(R.string.settings_threads, R.string.settings_private_at_bottom),
@@ -79,6 +81,13 @@ private fun valueLabel(key: String, value: Any): String {
         value is PostFontSize -> fontLabel(value)
         value is TextScale -> scaleLabel(value)
         value is NotifyStyle -> styleLabel(value)
+        value is Choice -> stringResource(
+            when (value) {
+                Choice.DEFAULT -> R.string.backup_choice_default
+                Choice.ON -> R.string.backup_on
+                Choice.OFF -> R.string.backup_off
+            },
+        )
         value is LocalTime -> timeLabel(value)
         else -> value.toString()
     }
