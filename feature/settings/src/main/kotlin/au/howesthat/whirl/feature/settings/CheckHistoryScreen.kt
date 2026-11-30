@@ -174,7 +174,7 @@ private fun Record(r: CheckRecord, gap: Duration?) {
     }.joinToString(" · ")
     val late = gap != null && gap > Duration.ofMinutes(r.intervalMinutes * 3L / 2)
     ListItem(
-        headlineContent = {
+        content = {
             Text(formatTime(context, r.startedAt.toEpochMilli()) + (gap?.let { "  +" + shortDuration(it) } ?: ""))
         },
         supportingContent = {

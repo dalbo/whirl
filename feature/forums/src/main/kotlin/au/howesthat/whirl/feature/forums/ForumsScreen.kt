@@ -216,7 +216,7 @@ private fun ForumRow(item: ForumListItem, onOpen: () -> Unit, onToggleFavourite:
                 onClick = onOpen,
                 onLongClickLabel = stringResource(au.howesthat.whirl.core.ui.R.string.show_actions),
             ),
-            headlineContent = { Text(item.forum.title) },
+            content = { Text(item.forum.title) },
             supportingContent = if (item.isPrivate) {
                 { Text(stringResource(R.string.private_forum)) }
             } else {

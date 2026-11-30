@@ -10,6 +10,8 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 internal object Sdk {
     const val COMPILE = 37
+    /** Compose 1.13 (BOM 2026.11.01) needs API 37.1 to compile against. */
+    const val COMPILE_MINOR = 1
     const val TARGET = 36
     const val MIN = 26
 }

@@ -112,7 +112,7 @@ fun DraftsScreen(navIcon: NavIcon, onOpen: (threadId: String, title: String) -> 
                             .clickable { onOpen(draft.threadId.value, draft.threadTitle) }
                             // Swiping is not for everyone: TalkBack gets Delete as an action.
                             .semantics { customActions = listOf(CustomAccessibilityAction(deleteLabel) { delete(draft); true }) },
-                        headlineContent = { Text(draft.threadTitle.ifBlank { draft.threadId.value }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        content = { Text(draft.threadTitle.ifBlank { draft.threadId.value }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
                             Text(draft.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },

@@ -271,7 +271,7 @@ fun ThreadRowItem(
                 else -> ListItemDefaults.colors()
             },
             overlineContent = labels(item)?.let { { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
-            headlineContent = {
+            content = {
                 Text(
                     item.title,
                     fontWeight = if (item.isUnread) (if (accent) FontWeight.SemiBold else FontWeight.Bold) else null,

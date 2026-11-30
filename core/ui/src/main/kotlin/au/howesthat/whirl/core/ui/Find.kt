@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.input.clearText
@@ -23,6 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +42,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -140,23 +146,35 @@ fun FindBar(
         Column(Modifier.windowInsetsPadding(windowInsets)) {
             Row(Modifier.heightIn(min = 64.dp).padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.find_close)) }
-                SearchBarDefaults.InputField(
+                // A text field in the search field's shape and colours. Not SearchBarDefaults.InputField: since Compose
+                // 1.13 it needs a SearchBarState, and expands it on focus, so TalkBack says "suggestions available".
+                TextField(
                     state = state,
-                    // The keyboard's action key only hides the keyboard: the list is already filtered.
-                    onSearch = { keyboard?.hide() },
-                    expanded = false,
-                    onExpandedChange = {},
                     modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { fieldFocused = it.isFocused }.onPreviewKeyEvent { event ->
                         (event.key == Key.Escape && event.type == KeyEventType.KeyDown).also { escape -> if (escape) onClose() }
                     },
                     placeholder = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = if (query.isEmpty()) null else {
                         {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Nudged in, as the search field draws its trailing icon.
+                            Row(Modifier.offset(x = (-4).dp), verticalAlignment = Alignment.CenterVertically) {
                                 matches?.let { MatchCount(it, query) }
                                 IconButton(onClick = { state.clearText() }) { Icon(Icons.Default.Close, stringResource(R.string.find_clear)) }
                             }
                         }
+                    },
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    // The keyboard's action key only hides the keyboard: the list is already filtered.
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    onKeyboardAction = { keyboard?.hide() },
+                    // The search field's pill: its container colour, and no underline.
+                    shape = SearchBarDefaults.inputFieldShape,
+                    colors = SearchBarDefaults.colors().containerColor.let { pill ->
+                        SearchBarDefaults.inputFieldColors(focusedContainerColor = pill, unfocusedContainerColor = pill).copy(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                        )
                     },
                 )
                 actions()

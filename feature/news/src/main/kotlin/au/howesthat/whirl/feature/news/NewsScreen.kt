@@ -162,7 +162,7 @@ fun NewsScreen(navIcon: NavIcon, viewModel: NewsViewModel = hiltViewModel()) {
                             ListItem(
                                 modifier = Modifier.clickable { browser(newsUrl(item)) },
                                 overlineContent = { Text(item.source, maxLines = 1) },
-                                headlineContent = { Text(item.title) },
+                                content = { Text(item.title) },
                                 supportingContent = item.blurb.takeIf { it.isNotBlank() }?.let { { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis) } },
                             )
                             HorizontalDivider()
