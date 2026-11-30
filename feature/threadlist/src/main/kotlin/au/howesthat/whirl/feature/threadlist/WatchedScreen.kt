@@ -1,6 +1,7 @@
 package au.howesthat.whirl.feature.threadlist
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,7 +56,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -71,9 +71,11 @@ data class AllMatches(val count: Int?)
 class WatchedViewModel @Inject constructor(deps: ListDeps, private val visits: AppVisits) :
     ListViewModel(deps, OpenedFrom.WATCHED) {
 
-    private val _unreadOnly = MutableStateFlow(true)
-    /** The Unread/All tab (2.14.12 replaced 1.8's "hide read" setting with these tabs). */
-    val unreadOnly: StateFlow<Boolean> = _unreadOnly.asStateFlow()
+    /**
+     * The Unread/All tab (2.14.12 replaced 1.8's "hide read" setting with these tabs). Saved, as the pager's page is,
+     * so after process death the two agree.
+     */
+    val unreadOnly: StateFlow<Boolean> = deps.savedState.getStateFlow(UNREAD_ONLY_KEY, true)
 
     /** The thread open beside the list (two panes): kept on the Unread tab after it is marked read. */
     private val kept = MutableStateFlow<ThreadId?>(null)
@@ -101,13 +103,13 @@ class WatchedViewModel @Inject constructor(deps: ListDeps, private val visits: A
     val allState = stateOf(list(unread = false))
 
     /** The selected tab's list. */
-    val state = stateOf(_unreadOnly.flatMapLatest { if (it) unreadState else allState })
+    val state = stateOf(unreadOnly.flatMapLatest { if (it) unreadState else allState })
 
     /**
      * Finding in Unread: how many threads in All match too, offered when Unread has none. The count is null when All
      * was never fetched (Watched opens on Unread), so the hint only says to look there.
      */
-    val allMatches: StateFlow<AllMatches?> = combine(_unreadOnly, query, deps.watched.watched(unreadOnly = false)) { unread, query, all ->
+    val allMatches: StateFlow<AllMatches?> = combine(unreadOnly, query, deps.watched.watched(unreadOnly = false)) { unread, query, all ->
         val words = TextQuery(query)
         when {
             !unread || words.isBlank -> null
@@ -149,12 +151,16 @@ class WatchedViewModel @Inject constructor(deps: ListDeps, private val visits: A
     }
 
     fun showUnreadOnly(unread: Boolean) {
-        _unreadOnly.value = unread
+        deps.savedState[UNREAD_ONLY_KEY] = unread
         refresh(force = false)
     }
 
     override suspend fun fetch(force: Boolean) {
-        deps.watched.refresh(_unreadOnly.value, force)
+        deps.watched.refresh(unreadOnly.value, force)
+    }
+
+    private companion object {
+        const val UNREAD_ONLY_KEY = "watchedUnreadOnly"
     }
 }
 
@@ -182,10 +188,7 @@ fun WatchedScreen(navIcon: NavIcon, nav: ThreadListNav, viewModel: WatchedViewMo
         val onUnread = pager.settledPage == 0
         if (onUnread != viewModel.unreadOnly.value) viewModel.showUnreadOnly(onUnread)
     }
-    LaunchedEffect(unreadOnly) {
-        val page = if (unreadOnly) 0 else 1
-        if (pager.currentPage != page) pager.animateScrollToPage(page)
-    }
+    PagerFollowsTab(pager, if (unreadOnly) 0 else 1)
     val showInAll: (@Composable () -> Unit)? = allMatches?.let { all ->
         {
             OutlinedButton(onClick = { viewModel.showUnreadOnly(false) }) {
@@ -280,5 +283,14 @@ private fun WatchedTabs(unreadOnly: Boolean, unread: Int, onSelect: (Boolean) ->
                 },
             )
         }
+    }
+}
+
+/** Moves [pager] to [page] when the tab changes. */
+@Composable
+internal fun PagerFollowsTab(pager: PagerState, page: Int) {
+    LaunchedEffect(page) {
+        // Also when part way to it: a tab tapped during the last one's animation cancels it short of either page.
+        if (pager.currentPage != page || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(page)
     }
 }

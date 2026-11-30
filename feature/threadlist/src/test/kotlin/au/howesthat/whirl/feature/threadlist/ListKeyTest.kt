@@ -111,6 +111,16 @@ class ListKeyTest {
     }
 
     @Test
+    fun `Watched's tab is saved, so after process death it agrees with the saved pager page`() {
+        val vm = held { WatchedViewModel(deps, AppVisits()) }
+        vm.showUnreadOnly(false)
+        // A view model restored from the same saved state.
+        val restored = held { WatchedViewModel(deps, AppVisits()) }
+        kotlin.test.assertEquals(false, restored.unreadOnly.value)
+        restored.state.awaitKey("all")
+    }
+
+    @Test
     fun `each search, scope and page is a different list`() {
         val vm = held { SearchViewModel(SearchRoute("nbn", forumId = 92, scopeTitle = "Choosing an ISP"), deps, scraped) }
         val first = vm.search.value!!
