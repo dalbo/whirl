@@ -65,7 +65,8 @@ private fun outcomeText(r: CheckRecord): String {
     val o = r.outcome
     val base = o.result.name.lowercase(Locale.ROOT)
     return when (o.result) {
-        CheckResult.OK -> "ok ${o.unreadThreads ?: 0} unread ${o.newThreads ?: 0} new" + if ((o.newThreads ?: 0) > 0) " (alerted)" else ""
+        CheckResult.OK -> "ok ${o.unreadThreads ?: 0} unread ${o.newThreads ?: 0} new" + (if ((o.newThreads ?: 0) > 0) " (alerted)" else "") +
+            (o.detail?.let { " ($it)" } ?: "")
         else -> o.detail?.let { "$base ($it)" } ?: base
     }
 }

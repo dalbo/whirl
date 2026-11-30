@@ -54,7 +54,16 @@ class NotificationSchedulerTest {
     private val store = WatchedStore(db.threadDao(), db.fetchLogDao(), db.pendingWatchDao(), RoomTransactor(db), AccountGeneration(), clock)
     private val watched = WatchedRepository(api, store)
     private val library = LibraryRepository(context, db.forumDao())
-    private val notifier = WatchedNotifier(context, settings, watched, WatchQueue(api, store, watched, WatchSendScheduler.None, Dispatchers.Default, appScope), db.notifiedDao(), library, au.howesthat.whirl.core.data.AppVisits())
+    private val notifier = WatchedNotifier(context, settings, watched, WatchQueue(api, store, watched, WatchSendScheduler.None, Dispatchers.Default, appScope), db.notifiedDao(), library, au.howesthat.whirl.core.data.AppVisits(),
+        // Never reached: these tests leave new posts off.
+        NewPostsFetcher(
+            au.howesthat.whirl.core.data.ThreadPageRepository(
+                au.howesthat.whirl.core.network.WhirlpoolWeb(WhirlpoolHttp.client("t"), au.howesthat.whirl.core.network.WhirlpoolUrls()),
+                db.threadPageDao(), au.howesthat.whirl.core.data.ForumRepository(api, db.forumDao(), db.fetchLogDao(), clock), clock, Dispatchers.Default,
+            ),
+            Dispatchers.Default,
+        ),
+    )
     private val alarm = CheckAlarm(context, db.checkLogDao(), clock)
     private val scheduler = NotificationScheduler(context, settings, notifier, alarm, appScope)
 

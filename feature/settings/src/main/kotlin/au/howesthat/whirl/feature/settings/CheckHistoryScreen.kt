@@ -157,7 +157,9 @@ private fun Record(r: CheckRecord, gap: Duration?) {
     val o = r.outcome
     val result = when (o.result) {
         CheckResult.OK -> stringResource(R.string.check_result_ok, o.unreadThreads ?: 0, o.newThreads ?: 0) +
-            if ((o.newThreads ?: 0) > 0) stringResource(R.string.check_result_alerted) else ""
+            (if ((o.newThreads ?: 0) > 0) stringResource(R.string.check_result_alerted) else "") +
+            // "posts 2/3" when new posts were fetched for the notification.
+            (o.detail?.let { "  ($it)" } ?: "")
         CheckResult.OFF -> stringResource(R.string.check_result_off)
         CheckResult.BLOCKED -> stringResource(R.string.check_result_blocked)
         CheckResult.NETWORK -> stringResource(R.string.check_result_network)

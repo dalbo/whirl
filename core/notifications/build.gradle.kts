@@ -10,6 +10,7 @@ android {
 dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:database"))
+    implementation(project(":core:scraper"))
     implementation(libs.androidx.core.ktx)
     api(libs.work.runtime)
     api(libs.androidx.hilt.work)

@@ -9,6 +9,9 @@ import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import java.util.concurrent.ConcurrentHashMap
+import java.time.ZoneId
+import androidx.core.app.Person
 import au.howesthat.whirl.core.data.AppVisits
 import au.howesthat.whirl.core.data.LibraryRepository
 import au.howesthat.whirl.core.data.NotifyStyle
@@ -61,11 +64,18 @@ class WatchedNotifier @Inject constructor(
     private val notified: NotifiedDao,
     private val library: LibraryRepository,
     private val visits: AppVisits,
+    private val fetcher: NewPostsFetcher,
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
     /** A check and a sync can overlap; each posts from what it read, so they take turns. */
     private val posting = Mutex()
+
+    /**
+     * The new posts last fetched for each thread showing (Settings › Show new posts), so a sync keeps them; a thread
+     * with newer replies gets them from its next check. Gone with the process: a later sync then shows the counts.
+     */
+    private val newPosts = ConcurrentHashMap<ThreadId, NewPosts>()
 
     /** One check. Network and API failures propagate (the worker decides whether to retry). */
     suspend fun check(): CheckOutcome {
@@ -80,13 +90,29 @@ class WatchedNotifier @Inject constructor(
         val before = notified.all().associate { it.threadId to it.lastDate }
         val unread = watched.fetchUnread()
         val plan = planAlert(unread, before, me, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
+        // The new posts for threads about to alert (docs/plans/notification-posts.md); a thread without new replies
+        // keeps what it had, a thread with them shows the counts if its page could not be fetched.
+        val alerting = plan.threads.filter { it.id in plan.newIds }
+        val fetched = if (s.showPostsInNotifications && alerting.isNotEmpty()) fetcher.fetch(alerting, me, s.ignoreOwnRepliesWatched) else emptyMap()
+        if (s.showPostsInNotifications) {
+            newPosts.keys.retainAll((plan.threads.map { it.id } - plan.newIds).toSet())
+            newPosts.putAll(fetched)
+        } else {
+            newPosts.clear()
+        }
         // In the app the list is in front of you: new replies are posted without sound, vibration or a pop-up.
         posting.withLock { render(plan.threads, plan.newIds, s, alert = !visits.inForeground) }
         // Muted threads are recorded too, so one unmuted later alerts only for a reply newer than this.
         val seen = notifiable(unread, me, s.ignoreOwnRepliesWatched)
         notified.put(seen.map { NotifiedEntity(it.id.value, it.lastDate.toInstant().toEpochMilli()) })
         notified.keepOnly(seen.map { it.id.value })
-        return CheckOutcome(CheckResult.OK, unreadThreads = plan.threads.size, newThreads = plan.newIds.size)
+        // "posts 2/3": how many alerting threads got their posts, of those that were tried.
+        val detail = if (s.showPostsInNotifications && alerting.isNotEmpty()) {
+            "posts ${fetched.size}/${alerting.size.coerceAtMost(NewPostsFetcher.MAX_THREADS)}"
+        } else {
+            null
+        }
+        return CheckOutcome(CheckResult.OK, unreadThreads = plan.threads.size, newThreads = plan.newIds.size, detail = detail)
     }
 
     /** Brings what is showing in line with [unread] (the app's Unread list) and the style setting, silently. */
@@ -94,6 +120,7 @@ class WatchedNotifier @Inject constructor(
         val s = settings.settings.first()
         if (!s.watchedNotify || !canNotify()) return
         val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
+        newPosts.keys.retainAll(threads.map { it.id }.toSet())
         posting.withLock {
             val restyled = showingInOtherStyle(s.notifyStyle)
             // A style change is made in Settings, so in the foreground too it carries what is showing over.
@@ -221,6 +248,22 @@ class WatchedNotifier @Inject constructor(
 
     private fun canNotify(): Boolean = canPostNotifications(context)
 
+    /** Title and text only, for the lock screen. */
+    private fun NotificationCompat.Builder.listingCounts(threads: List<WatchedThread>): NotificationCompat.Builder {
+        val res = context.resources
+        val count = threads.sumOf { it.unreadCount }
+        val single = threads.singleOrNull()
+        return setContentTitle(single?.title ?: res.getQuantityString(R.plurals.notify_title, count))
+            .setContentText(
+                if (single != null) res.getQuantityString(R.plurals.notify_unread_posts, count, count)
+                else context.getString(
+                    R.string.notify_replies_in_threads,
+                    res.getQuantityString(R.plurals.notify_replies, count, count),
+                    res.getQuantityString(R.plurals.notify_threads, threads.size, threads.size),
+                ),
+            )
+    }
+
     /** Title, text and inbox lines for a list of threads. */
     private fun NotificationCompat.Builder.listing(threads: List<WatchedThread>): NotificationCompat.Builder {
         val res = context.resources
@@ -237,7 +280,14 @@ class WatchedNotifier @Inject constructor(
             )
         }
         val style = NotificationCompat.InboxStyle().setBigContentTitle(title)
-        threads.take(MAX_LINES).forEach { style.addLine(context.getString(R.string.notify_line, it.title, it.unreadCount)) }
+        threads.take(MAX_LINES).forEach { thread ->
+            // With new posts: "Thread — Poster: what they wrote", for the newest.
+            val newest = newPosts[thread.id]?.posts?.lastOrNull()
+            style.addLine(
+                if (newest == null) context.getString(R.string.notify_line, thread.title, thread.unreadCount)
+                else context.getString(R.string.notify_line_post, thread.title, newest.author, newest.text.lineSequence().first().ifEmpty { context.getString(R.string.notify_quote) }),
+            )
+        }
         if (threads.size > MAX_LINES) style.setSummaryText(context.getString(R.string.notify_more, threads.size - MAX_LINES))
         return setContentTitle(title).setContentText(text).setStyle(style).setNumber(posts)
     }
@@ -264,6 +314,8 @@ class WatchedNotifier @Inject constructor(
         val notification = builder(alert)
             .listing(threads)
             .addExtras(Bundle().apply { putStringArray(EXTRA_SHOWN, threads.map { "${it.id.value}:${it.unreadCount}" }.toTypedArray()) })
+            // With posts in its lines, the lock screen shows only the title and counts.
+            .apply { if (threads.any { newPosts.containsKey(it.id) }) setPublicVersion(builder(alert = false).listingCounts(threads).build()) }
             .setAutoCancel(!keepUntilRead)
             .setContentIntent(openWatched())
             .actions(threads.map { it.id }, key = "")
@@ -298,8 +350,34 @@ class WatchedNotifier @Inject constructor(
             .setAutoCancel(true)
             .setContentIntent(openThread(thread))
             .actions(listOf(thread.id), key = thread.id.value)
+            .apply { newPosts[thread.id]?.let { conversation(thread, it) } }
             .build()
         manager.notify(thread.id.value, THREAD_NOTIFICATION_ID, notification)
+    }
+
+    /**
+     * A thread's new posts as a conversation: each post a message from its poster, oldest first, after "+N earlier
+     * posts" when not all of them fit. The lock screen shows only the thread and its count ([setPublicVersion]).
+     */
+    private fun NotificationCompat.Builder.conversation(thread: WatchedThread, new: NewPosts): NotificationCompat.Builder {
+        val me = Person.Builder().setName(context.getString(R.string.notify_you)).build()
+        val style = NotificationCompat.MessagingStyle(me).setConversationTitle(thread.title).setGroupConversation(true)
+        val start = new.posts.firstNotNullOfOrNull { it.postedAt }?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: thread.lastDate.toInstant().toEpochMilli()
+        if (new.earlier > 0) {
+            style.addMessage(context.resources.getQuantityString(R.plurals.notify_earlier, new.earlier, new.earlier), start - 1, null as Person?)
+        }
+        new.posts.forEach { post ->
+            val at = post.postedAt?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: start
+            val poster = Person.Builder().setName(post.author).setKey(post.authorId.toString()).build()
+            style.addMessage(post.text.ifEmpty { context.getString(R.string.notify_quote) }, at, poster)
+        }
+        val posts = thread.unreadCount
+        val public = NotificationCompat.Builder(context, CHANNEL_WATCHED)
+            .setSmallIcon(R.drawable.ic_stat_whirl)
+            .setContentTitle(thread.title)
+            .setContentText(context.resources.getQuantityString(R.plurals.notify_unread_posts, posts, posts))
+            .build()
+        return setStyle(style).setPublicVersion(public).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
     }
 
     private fun launchIntent() = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent())
@@ -354,6 +432,9 @@ class WatchedNotifier @Inject constructor(
         const val EXTRA_UNREAD_COUNT = "au.howesthat.whirl.UNREAD_COUNT"
 
         private const val MAX_LINES = 6
+
+        /** Whirlpool's times are Sydney's (`Post.postedAt`). */
+        private val SYDNEY = ZoneId.of("Australia/Sydney")
 
         /** On the summary: the threads it lists, as "id:unread", so a sync in the foreground can tell if it changed. */
         private const val EXTRA_SHOWN = "au.howesthat.whirl.SHOWN_THREADS"

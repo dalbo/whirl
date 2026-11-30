@@ -22,6 +22,16 @@
     <!-- One inbox line: thread title and its unread count. -->
     <string name="notify_line">%1$s (%2$d)</string>
     <string name="notify_more">+%1$d more</string>
+    <!-- One inbox line with new posts: thread title, the newest post's poster, the start of what they wrote. -->
+    <string name="notify_line_post">%1$s — %2$s: %3$s</string>
+    <!-- A post that is only a quote of someone else. -->
+    <string name="notify_quote">(quote)</string>
+    <!-- The reader, in a conversation notification (never shown as a sender: Whirl cannot post). -->
+    <string name="notify_you">You</string>
+    <plurals name="notify_earlier">
+        <item quantity="one">+%1$d earlier post</item>
+        <item quantity="other">+%1$d earlier posts</item>
+    </plurals>
     <string name="notify_mark_read">Mark read</string>
     <string name="notify_unwatch">Unwatch</string>
     <string name="notify_mute">Don\'t notify</string>
