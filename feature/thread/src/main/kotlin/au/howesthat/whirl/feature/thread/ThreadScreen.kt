@@ -371,6 +371,15 @@ private fun ThreadPager(
     }
 }
 
+/**
+ * The index among a page's [postCount] posts of list row [row]: the rows are [headerCount] header rows, then the posts
+ * with the "New posts" marker above post [markerAt] (-1: none). The marker row counts as the post below it.
+ */
+internal fun postAtRow(row: Int, headerCount: Int, markerAt: Int, postCount: Int): Int {
+    val i = row - headerCount
+    return (if (markerAt >= 0 && i > markerAt) i - 1 else i).coerceIn(0, (postCount - 1).coerceAtLeast(0))
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PageContent(page: Int, viewModel: ThreadViewModel, context: PageContext, error: Throwable?, refreshing: Boolean) {
@@ -400,15 +409,15 @@ private fun PageContent(page: Int, viewModel: ThreadViewModel, context: PageCont
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) viewModel.userScrolled() }
     }
     // The post at the top of the page, for switching to the scroll reader.
-    LaunchedEffect(list, loaded) {
+    LaunchedEffect(list, loaded, headerCount, markerAt) {
         val posts = loaded?.posts ?: return@LaunchedEffect
         snapshotFlow { list.firstVisibleItemIndex }.collect { i ->
-            posts.getOrNull((i - headerCount).coerceIn(0, posts.lastIndex))?.let { viewModel.setTopPost(page, it.post.number) }
+            posts.getOrNull(postAtRow(i, headerCount, markerAt, posts.size))?.let { viewModel.setTopPost(page, it.post.number) }
         }
     }
 
     val thumb = rememberScrollThumb(list) { index ->
-        loaded?.posts?.getOrNull((index - headerCount).coerceAtLeast(0))?.let { "#${it.post.number}" }
+        loaded?.posts?.let { posts -> posts.getOrNull(postAtRow(index, headerCount, markerAt, posts.size)) }?.let { "#${it.post.number}" }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.fillMaxSize().scrollThumbDrag(thumb)) {
         when {
