@@ -49,6 +49,12 @@
     <string name="newest_post">Newest post</string>
     <string name="scroll_load_earlier">Load earlier posts</string>
     <string name="scroll_load_later">Load later posts</string>
+    <!-- At the end of the scroll reader when Whirlpool's archive lags the thread by more than Whirl fills in. -->
+    <string name="scroll_behind_read_in_pages">Read the newest posts in pages</string>
+    <plurals name="scroll_behind">
+        <item quantity="one">%d newer post is not in the archive yet</item>
+        <item quantity="other">%d newer posts are not in the archive yet</item>
+    </plurals>
     <string name="scroll_archive_page">Archive page %1$d of %2$d</string>
     <string name="scroll_archive_page_dated">Archive page %1$d of %2$d, %3$s</string>
     <string name="scroll_posts_range">Posts %1$s–%2$s</string>

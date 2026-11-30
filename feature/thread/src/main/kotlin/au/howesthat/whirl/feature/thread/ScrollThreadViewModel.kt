@@ -66,14 +66,18 @@ data class ScrollUiState(
     val error: Throwable? = null,
     /** Set while the reader shows only some posts. */
     val filtered: Filtered? = null,
+    /** Posts the thread has past the archive's last page that could not be added ([ArchiveRepository.Opened.behind]). */
+    val behind: Int = 0,
 ) {
     val posts: List<UiPost> get() = window.flatMap { it.posts }
     /** The posts on screen: the filter's matches while filtered, else the window's. */
     val shown: List<UiPost> get() = filtered?.posts ?: posts
     val canLoadEarlier: Boolean get() = (window.firstOrNull()?.index ?: 0) > 0
     val canLoadLater: Boolean get() = thread != null && (window.lastOrNull()?.index ?: Int.MAX_VALUE) < thread.pages.lastIndex
-    /** The window ends at the thread's newest post. */
+    /** The window ends at the archive's last post. */
     val atEnd: Boolean get() = thread != null && window.isNotEmpty() && !canLoadLater
+    /** The window ends at the thread's newest post: at the archive's end, and the archive is not behind the thread. */
+    val atNewest: Boolean get() = atEnd && behind == 0
 }
 
 /**
@@ -218,11 +222,13 @@ class ScrollThreadViewModel @AssistedInject constructor(
                     _state.update { s ->
                         s.copy(
                             thread = opened.thread, window = s.window.map { if (it.path == opened.path) page else it },
-                            note = note ?: s.note, offline = opened.offline, error = null,
+                            note = note ?: s.note, offline = opened.offline, error = null, behind = opened.behind,
                         )
                     }
                 }
-                else -> _state.update { it.copy(thread = opened.thread, note = note ?: it.note, offline = opened.offline, error = null) }
+                else -> _state.update {
+                    it.copy(thread = opened.thread, note = note ?: it.note, offline = opened.offline, error = null, behind = opened.behind)
+                }
             }
             if (force) catchUpEnd(opened)
         }
@@ -240,7 +246,7 @@ class ScrollThreadViewModel @AssistedInject constructor(
         val showing = _state.value.window.firstOrNull { it.path == latest.path }
         val page = if (showing != null && latest.changed) reparsed(showing, archive.posts(threadId, latest.path)) else null
         _state.update { s ->
-            s.copy(thread = latest.thread, window = s.window.map { if (page != null && it.path == page.path) page else it })
+            s.copy(thread = latest.thread, window = s.window.map { if (page != null && it.path == page.path) page else it }, behind = latest.behind)
         }
     }
 
@@ -252,7 +258,7 @@ class ScrollThreadViewModel @AssistedInject constructor(
         _state.update {
             it.copy(
                 title = opened.thread.title, thread = opened.thread, window = listOf(page),
-                note = note ?: it.note, offline = opened.offline, error = null,
+                note = note ?: it.note, offline = opened.offline, error = null, behind = opened.behind,
             )
         }
         _scrollTo.value = request
