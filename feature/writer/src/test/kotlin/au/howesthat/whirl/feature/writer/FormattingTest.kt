@@ -36,6 +36,17 @@ class FormattingTest {
     }
 
     @Test
+    fun `an address pasted after the dialog's https keeps one scheme, and a bare host gets one`() {
+        // Review 2026-11-30, 6: pasting into the pre-filled field gave https://https://example.com/page.
+        fun link(url: String, label: String = "t") = Formatting.link(edit("", 0), url, label).text
+        assertEquals("<a href=\"https://example.com/page\">t</a>", link("https://https://example.com/page"))
+        assertEquals("<a href=\"http://example.com\">t</a>", link("https://http://example.com"))
+        assertEquals("<a href=\"https://example.com\">t</a>", link("example.com"))
+        assertEquals("https://example.com/page", link(" HTTPS://https://example.com/page ", ""))
+        assertEquals("<a href=\"//forums.whirlpool.net.au/wiki/\">t</a>", link("//forums.whirlpool.net.au/wiki/"))
+    }
+
+    @Test
     fun `a block sits on lines of its own`() {
         assertEquals(edit("text\n\n-----", 11), Formatting.block(edit("text", 4), "-----"))
         assertEquals(edit("a\n\n$$\n\n$$\n\nb", 6), Formatting.block(edit("ab", 1), "$$\n\n$$", cursorAt = 3))

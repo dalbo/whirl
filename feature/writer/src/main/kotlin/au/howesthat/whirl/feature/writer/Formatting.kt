@@ -110,10 +110,24 @@ object Formatting {
 
     /** A link: `<a href="url">text</a>`, or the bare address when there is no text (the site links it). */
     fun link(e: Edit, url: String, label: String): Edit {
-        val address = url.trim()
+        val address = address(url)
         val inserted = if (label.isBlank()) address else "<a href=\"${address.replace("\"", "%22")}\">$label</a>"
         val text = e.text.substring(0, e.selection.min) + inserted + e.text.substring(e.selection.max)
         return Edit(text, TextRange(e.selection.min + inserted.length))
+    }
+
+    /**
+     * The address as typed, but with one scheme: an address pasted after the dialog's `https://` keeps its own, and a
+     * bare host gets `https://` (the site links only web addresses). A scheme-relative `//host` stays as it is.
+     */
+    private fun address(url: String): String {
+        val typed = url.trim()
+        val schemes = SCHEMES.find(typed)
+        return when {
+            schemes != null -> typed.substring(schemes.range.first + schemes.groupValues[1].length)
+            typed.startsWith("//") -> typed
+            else -> "https://$typed"
+        }
     }
 
     /** A block on lines of its own (a rule, a table, a code fence), with blank lines around it as needed. */
@@ -134,6 +148,8 @@ object Formatting {
         return Edit(text, TextRange(before.length + lead.length + cursorAt))
     }
 
+    /** The leading run of schemes; group 1 is all but the last. */
+    private val SCHEMES = Regex("""^((?:https?://)*)https?://""", RegexOption.IGNORE_CASE)
     private const val STRUCTURE = ":>*#"
     private const val MAX_LIST_DEPTH = 3
     private const val MAX_CODES = 4
