@@ -3,10 +3,12 @@ package au.howesthat.whirl.core.data
 import android.content.Context
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -14,6 +16,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
@@ -26,24 +29,47 @@ import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** The settings: [SETTING_FIELDS] and nothing secret, so it can be backed up and exported. */
+/**
+ * The settings: [SETTING_FIELDS] and nothing secret, so it can be backed up and exported. Its file name is one no version
+ * up to v1.10 wrote, so it never holds the key: see [legacySettingsStore].
+ */
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = SETTINGS_STORE,
-    produceMigrations = { listOf(DropStoredDefaults) },
+    corruptionHandler = emptyOnCorruption(),
+    produceMigrations = { context -> listOf(MoveSettingsOver(context.legacySettingsStore), DropStoredDefaults) },
+)
+
+/**
+ * Up to v1.10 the settings file, and up to v1.8 the API key and account were in it too. An update from v1.8 leaves them
+ * there until the app first runs (Auto Backup does not run the app's code), so this file is backed up only end-to-end
+ * encrypted, as the account file is. Read only to move its contents out: [MoveSettingsOver] and [MoveAccountOut] each
+ * remove what they copied, which leaves it empty.
+ */
+private val Context.legacySettingsStore: DataStore<Preferences> by preferencesDataStore(
+    name = LEGACY_SETTINGS_STORE,
+    corruptionHandler = emptyOnCorruption(),
 )
 
 /** The API key and its account, apart from the settings so the backup rules can treat them differently. */
 private val Context.accountStore: DataStore<Preferences> by preferencesDataStore(
     name = ACCOUNT_STORE,
-    produceMigrations = { context -> listOf(MoveAccountOut(context.dataStore)) },
+    corruptionHandler = emptyOnCorruption(),
+    produceMigrations = { context -> listOf(MoveAccountOut(context.legacySettingsStore)) },
 )
 
+/**
+ * A file that cannot be parsed is replaced with an empty one (defaults, or signed out) rather than failing every read:
+ * otherwise the app could not start until its data was cleared.
+ */
+internal fun emptyOnCorruption() = ReplaceFileCorruptionHandler { emptyPreferences() }
+
 /** The DataStore files (`files/datastore/<name>.preferences_pb`); the backup rules name each one. */
-const val SETTINGS_STORE = "settings"
+const val SETTINGS_STORE = "settings_v2"
+const val LEGACY_SETTINGS_STORE = "settings"
 const val ACCOUNT_STORE = "account"
 
 /** Every DataStore file, so a test can check the backup rules classify each one. */
-val DATASTORE_FILES: List<String> get() = listOf(SETTINGS_STORE, ACCOUNT_STORE, LIBRARY_STORE)
+val DATASTORE_FILES: List<String> get() = listOf(SETTINGS_STORE, LEGACY_SETTINGS_STORE, ACCOUNT_STORE, LIBRARY_STORE)
 
 /** What the account store holds. Up to v1.8 these were in the settings store. */
 private object AccountKeys {
@@ -178,7 +204,7 @@ private fun MutablePreferences.writeSettings(s: Settings) {
  * differently; a later change of default then reaches these users too.
  */
 internal object DropStoredDefaults : DataMigration<Preferences> {
-    private val done = booleanPreferencesKey("stored_defaults_dropped")
+    val done = booleanPreferencesKey("stored_defaults_dropped")
 
     override suspend fun shouldMigrate(currentData: Preferences) = currentData[done] != true
 
@@ -191,17 +217,54 @@ internal object DropStoredDefaults : DataMigration<Preferences> {
 }
 
 /**
- * Once (v1.9), on the account store: copies the key and account out of the settings store, then removes them there,
- * so the settings file holds nothing secret. The copy runs once (the marker); the removal is retried on a later start
- * if it failed, and never copies again, so it cannot bring back an account signed out since.
+ * Once (after v1.10), on the settings store: copies the settings and their markers from the legacy file
+ * ([LEGACY_SETTINGS_STORE]), never anything else, then removes from there all but the account (which [MoveAccountOut]
+ * moves). As [MoveAccountOut]: the copy runs once (the marker), and a removal that failed is tried again on a later
+ * start without copying again.
  */
-internal class MoveAccountOut(private val settings: DataStore<Preferences>) : DataMigration<Preferences> {
+internal class MoveSettingsOver(private val legacy: DataStore<Preferences>) : DataMigration<Preferences> {
     override suspend fun shouldMigrate(currentData: Preferences) =
-        currentData[moved] != true || AccountKeys.all.any { it in settings.data.first() }
+        currentData[moved] != true || legacy.data.first().asMap().keys.any { it !in AccountKeys.all }
 
     override suspend fun migrate(currentData: Preferences): Preferences {
         if (currentData[moved] == true) return currentData
-        val old = settings.data.first()
+        val old = legacy.data.first()
+        return currentData.toMutablePreferences().apply {
+            old.asMap().forEach { (key, value) ->
+                @Suppress("UNCHECKED_CAST")
+                if (key.name in COPIED) this[key as Preferences.Key<Any>] = value
+            }
+            this[moved] = true
+        }
+    }
+
+    override suspend fun cleanUp() {
+        try {
+            legacy.edit { p -> p.asMap().keys.filter { it !in AccountKeys.all }.forEach { p.remove(it) } }
+        } catch (_: IOException) {
+            // Retried on a later start.
+        }
+    }
+
+    private companion object {
+        val moved = booleanPreferencesKey("moved_from_legacy_settings")
+        /** What the settings store holds: the settings, v1.0's colour switch and v1.7's marker. Never the account. */
+        val COPIED = SETTING_FIELDS.map { it.key.name }.toSet() + Keys.dynamicColor.name + DropStoredDefaults.done.name
+    }
+}
+
+/**
+ * Once (v1.9), on the account store: copies the key and account out of the legacy settings store
+ * ([LEGACY_SETTINGS_STORE]), then removes them there. The copy runs once (the marker); the removal is retried on a later start
+ * if it failed, and never copies again, so it cannot bring back an account signed out since.
+ */
+internal class MoveAccountOut(private val legacy: DataStore<Preferences>) : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) =
+        currentData[moved] != true || AccountKeys.all.any { it in legacy.data.first() }
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        if (currentData[moved] == true) return currentData
+        val old = legacy.data.first()
         return currentData.toMutablePreferences().apply {
             AccountKeys.all.forEach { copy(old, it) }
             this[moved] = true
@@ -210,12 +273,12 @@ internal class MoveAccountOut(private val settings: DataStore<Preferences>) : Da
 
     /**
      * A failure here is swallowed: DataStore would otherwise fail every read and write of the account store until it
-     * succeeded (a full disk would stop the app starting). [shouldMigrate] sees the keys still in the settings file and
+     * succeeded (a full disk would stop the app starting). [shouldMigrate] sees the keys still in the legacy file and
      * tries the removal again on a later start.
      */
     override suspend fun cleanUp() {
         try {
-            settings.edit { p -> AccountKeys.all.forEach { p.remove(it) } }
+            legacy.edit { p -> AccountKeys.all.forEach { p.remove(it) } }
         } catch (_: IOException) {
             // Retried on a later start.
         }
@@ -242,15 +305,16 @@ class SettingsRepository internal constructor(
 
     @Inject constructor(@ApplicationContext context: Context) : this(context.dataStore, context.accountStore)
 
-    val settings: Flow<Settings> = store.data.map { it.toSettings() }
+    /** The defaults while the file cannot be read (a corrupt one is replaced: [emptyOnCorruption]). */
+    val settings: Flow<Settings> = store.data.emptyOnIoError().map { it.toSettings() }
 
     /**
      * The account store, its read retried a few times on a passing I/O error (a failed [MoveAccountOut] copy fails the
-     * read until the next attempt).
+     * read until the next attempt), then read as signed out rather than crash the app.
      */
     private val accountData: Flow<Preferences> = accountStore.data.retryWhen { cause, attempt ->
         (cause is IOException && attempt < 3).also { if (it) delay(100L shl attempt.toInt()) }
-    }
+    }.emptyOnIoError()
 
     /** The signed-in account, or null before setup / after log out. */
     val account: Flow<Account?> = accountData.map { p ->
@@ -287,4 +351,9 @@ class SettingsRepository internal constructor(
     suspend fun update(change: (Settings) -> Settings) {
         store.edit { p -> p.writeSettings(change(p.toSettings())) }
     }
+}
+
+/** A read that keeps failing is read as empty (defaults, signed out), so its collectors do not crash the app. */
+private fun Flow<Preferences>.emptyOnIoError(): Flow<Preferences> = catch { e ->
+    if (e is IOException) emit(emptyPreferences()) else throw e
 }
