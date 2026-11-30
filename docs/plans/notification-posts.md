@@ -1,6 +1,6 @@
 # Plan: new posts in watched-thread notifications
 
-Status: **planned** (idea from Dallin, 2026-11-30), for v1.11. Not started.
+Status: **built** (2026-11-30: setting #190, posts #191, quiet in the app #189), for v1.11. Device checks in progress.
 
 ## Why
 A watched-thread notification today says "3 unread posts" in a thread. Messaging apps show the messages themselves,
@@ -16,8 +16,11 @@ and where you last read; it can fetch the newest page of each and show the new p
   one line per thread, for the newest post in each (six lines as now, then "+N more").
 - **What the post text is**: `PostBody.plainText()` (v1.10.3) without quotes or attributions, so a reply shows its
   own words: a post that is only a quote shows "(quote)"; a spoiler shows as "(spoiler)", never its text.
-- **Lock screen**: the thread name and "N unread posts" only, as today (`setPublicVersion`), with the posts once the
-  phone is unlocked. This is what messaging apps do by default; Android's own setting can hide more.
+- **Lock screen**: Android decides, as for messaging apps. The notification is private and carries a public version
+  (`setPublicVersion`: the thread name and "N unread posts"). Android shows that version only when the lock screen is
+  set to hide sensitive content, for all apps or for Whirl alone (its notification settings); with "Show all
+  notification content", Android's default on Pixels, the posts show on the lock screen too. Seen on the phone
+  2026-11-30 (`lock_screen_allow_private_notifications=1` showed the posts; Whirl's own setting to hide hid them).
 - **Actions**: unchanged: Mark read, Unwatch and Don't notify. No quote or reply action (Dallin, 2026-11-30): Whirl
   cannot post, and the messaging style's inline reply is not offered.
 - **Tapping** opens the thread at the first unread post as today, and opens it from the cache straight away, since the
@@ -102,7 +105,7 @@ an update, or a re-post racing a cancel (`render` reads `activeNotifications` ri
    `sync()` reuse. Robolectric tests on the built notifications (`ShadowNotificationManager`): messages, names, order,
    "+N earlier", public version, fallback.
 5. **Device checks** (`docs/device-checklist.md` v1.11): watch a busy thread with the test account, wait for an alert
-   in each style; expand it; lock screen hides posts; tap opens from cache in flight mode; turn the setting off and on;
+   in each style; expand it; the lock screen hides posts when set to hide sensitive content (and shows them when not); tap opens from cache in flight mode; turn the setting off and on;
    a failing fetch (flight mode after the API call is hard: use a thread whose page is private) still alerts.
 
 ## Not in this
