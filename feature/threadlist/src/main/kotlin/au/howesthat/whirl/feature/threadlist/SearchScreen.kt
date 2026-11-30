@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
+import au.howesthat.whirl.core.ui.KeyboardAwareInsets
 
 /** Thread-title search, optionally scoped to a forum (and group), as the forum screen's search box did in 2.14.12. */
 @Serializable
@@ -165,6 +166,7 @@ fun SearchScreen(
     LaunchedEffect(Unit) { if (search == null) focus.requestFocus() }
 
     Scaffold(
+        contentWindowInsets = KeyboardAwareInsets,
         topBar = {
             Column {
                 TopAppBar(
