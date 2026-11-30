@@ -20,7 +20,7 @@ and where you last read; it can fetch the newest page of each and show the new p
   (`setPublicVersion`: the thread name and "N unread posts"). Android shows that version only when the lock screen is
   set to hide sensitive content, for all apps or for Whirl alone (its notification settings); with "Show all
   notification content", Android's default on Pixels, the posts show on the lock screen too. Seen on the phone
-  2026-11-30 (`lock_screen_allow_private_notifications=1` showed the posts; Whirl's own setting to hide hid them).
+  2026-11-30 (`lock_screen_allow_private_notifications=1` showed the posts; Dallin then set the debug app to hide them).
 - **Actions**: unchanged: Mark read, Unwatch and Don't notify. No quote or reply action (Dallin, 2026-11-30): Whirl
   cannot post, and the messaging style's inline reply is not offered.
 - **Tapping** opens the thread at the first unread post as today, and opens it from the cache straight away, since the
