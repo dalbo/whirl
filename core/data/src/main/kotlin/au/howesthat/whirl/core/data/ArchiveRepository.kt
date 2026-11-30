@@ -80,6 +80,12 @@ class ArchiveRepository internal constructor(
         val moderatorNoteHtml: String? = null,
         /** The page at [path] was fetched or had new posts added: what a reader showing it from the cache must update. */
         val changed: Boolean = true,
+        /**
+         * How many posts the thread has past the end of its last archive page, when they could not be added: the archive
+         * lags the thread, by more than [FILL_MAX_PAGES] thread pages or into an archive page it has not listed yet.
+         * A reader at the end must not take that end for the thread's newest post.
+         */
+        val behind: Int = 0,
     )
 
     /**
@@ -117,7 +123,7 @@ class ArchiveRepository internal constructor(
             val stored = path?.let { dao.page(id.value, it) }?.takeIf { it.complete }
             if (cached != null && stored != null && (path != cached.pages.last().path || stored.last >= newest)) {
                 dao.touch(id.value, stored.path, clock.millis())
-                return Opened(cached, stored.path, number, offline = false, tail.moderatorNoteHtml, changed = false)
+                return Opened(cached, stored.path, number, offline = false, tail.moderatorNoteHtml, changed = false, behind = behind(id, cached, newest))
             }
             // The cached last page is a few posts behind: the thread's last page has them, so add them rather than
             // fetching the whole archive page again (about 230 KB for a handful of posts).
@@ -140,7 +146,15 @@ class ArchiveRepository internal constructor(
             }.let { if (target in rangeOf(it)) it else fetchVia(id, target, start = it) }
             val thread = cachedThread(id)!!
             cached?.let { staleEnd(id, it, thread) }
-            return Opened(thread, thread.pages[page.pageInPart - 1].path, number, offline = false, tail.moderatorNoteHtml)
+            // The archive page just fetched can itself end short of the thread: Whirlpool's archive lags the thread
+            // (seen 69 posts behind). The thread's own pages fill the gap.
+            thread.pages.lastOrNull()?.let { dao.page(id.value, it.path) }?.takeIf { it.complete }?.let { end ->
+                catchUp(id, thread, end, tail.posts, lastPage, newest, forumId)
+            }
+            return Opened(
+                thread, thread.pages[page.pageInPart - 1].path, number, offline = false, tail.moderatorNoteHtml,
+                behind = behind(id, thread, newest),
+            )
         } catch (e: WhirlpoolError.Network) {
             cached ?: throw e
             val pages = dao.pages(id.value).filter { it.complete }.ifEmpty { throw e }
@@ -160,6 +174,50 @@ class ArchiveRepository internal constructor(
         if (newest > thread.pages.size * ArchivePage.POSTS_PER_PAGE) return false
         val first = tailPosts.minOfOrNull { it.number } ?: return false
         return first <= stored.last + 1
+    }
+
+    /**
+     * Brings the cached last archive page [stored] up to the thread's [newest] post from the thread's own pages: the last
+     * one ([tailPosts], page [lastPage], already fetched) when it reaches back far enough, else also the pages before it,
+     * up to [FILL_MAX_PAGES] of them (20 posts each, a fraction of an archive page). Not past the end of the archive page,
+     * where the archive starts a new one it has not listed yet. Whether the page now ends at [newest].
+     */
+    private suspend fun catchUp(
+        id: ThreadId,
+        thread: ArchiveThread,
+        stored: ArchivePageEntity,
+        tailPosts: List<Post>,
+        lastPage: Int,
+        newest: Int,
+        forumId: Int?,
+    ): Boolean {
+        if (stored.path != thread.pages.last().path || newest <= stored.last) return false
+        if (newest > thread.pages.size * ArchivePage.POSTS_PER_PAGE) return false
+        if (appendable(thread, stored, tailPosts, newest)) {
+            append(id, stored, tailPosts)
+            return true
+        }
+        val from = pageOfPost(stored.last + 1)
+        if (from >= lastPage || lastPage - from > FILL_MAX_PAGES) return false
+        val posts = mutableListOf<Post>()
+        for (p in from until lastPage) {
+            // One at a time, spaced as the archive's own fetches are (Whirlpool forbids crawling).
+            if (p > from) delay(spacing)
+            threadPages.load(id, p, forumId)
+            posts += threadPages.page(id, p).first()?.value?.posts ?: return false
+        }
+        posts += tailPosts
+        // Every post from the one after the page's last must be there: a gap would be stored as a whole page.
+        val numbers = posts.map { it.number }.toSet()
+        if ((stored.last + 1..newest).any { it !in numbers }) return false
+        append(id, stored, posts)
+        return true
+    }
+
+    /** How many posts the thread has past its last cached archive page: 0 when it reaches [newest] or is not cached. */
+    private suspend fun behind(id: ThreadId, thread: ArchiveThread, newest: Int): Int {
+        val end = thread.pages.lastOrNull()?.let { dao.page(id.value, it.path) }?.takeIf { it.complete } ?: return 0
+        return (newest - end.last).coerceAtLeast(0)
     }
 
     /**
@@ -399,6 +457,12 @@ class ArchiveRepository internal constructor(
     companion object {
         /** New posts added from the thread's last page rather than refetching the archive page: one thread page. */
         const val APPEND_MAX = POSTS_PER_PAGE
+
+        /**
+         * Most thread pages fetched to fill the gap when the archive lags the thread (seen at 69 posts behind): four
+         * pages, 80 posts, about the size of a third of an archive page. Further behind, the reader says so instead.
+         */
+        const val FILL_MAX_PAGES = 4
         /** Archive pages kept with their bodies (each up to 800 posts), besides the open thread's. */
         const val KEEP_PAGES = 12
         /** Earlier pages one thread may fetch in a day through [loadPages]. */

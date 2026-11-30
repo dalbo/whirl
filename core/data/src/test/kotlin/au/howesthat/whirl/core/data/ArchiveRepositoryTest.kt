@@ -247,10 +247,10 @@ class ArchiveRepositoryTest {
 
     @Test
     fun `a few new posts are added from the thread's last page, not fetched with the archive page`() = runTest {
-        // The thread's last page ends at 45797; the archive page fetched earlier ended at 45790.
-        enqueue("thread_97r5wzn3_last.html")
+        // The thread's last page ends at 45797; the archive page fetched earlier ended at 45790 (stored without opening:
+        // an open now brings a page it fetches up to the thread at once).
         server.enqueue(MockResponse.Builder().body(archiveUpTo(45790)).build())
-        repo.open(rtx)
+        repo.loadPages(rtx, listOf("/archive/97r5wzn3-58"), ArchiveRepository.Need.BODIES)
         requests()
         assertEquals(45790, repo.posts(rtx, "/archive/97r5wzn3-58").last().number)
 
@@ -282,9 +282,8 @@ class ArchiveRepositoryTest {
 
     @Test
     fun `more new posts than a thread page holds fetch the archive page again`() = runTest {
-        enqueue("thread_97r5wzn3_last.html")
         server.enqueue(MockResponse.Builder().body(archiveUpTo(45770)).build())
-        repo.open(rtx)
+        repo.loadPages(rtx, listOf("/archive/97r5wzn3-58"), ArchiveRepository.Need.BODIES)
         requests()
         clock.now = clock.now.plusSeconds(20)
         enqueue("thread_97r5wzn3_last.html")
@@ -292,6 +291,47 @@ class ArchiveRepositoryTest {
         assertTrue(repo.open(rtx, force = true).changed)
         assertEquals(listOf("/thread/97r5wzn3?p=-1", "/archive/97r5wzn3-58"), requests())
         assertEquals(46125, repo.posts(rtx, "/archive/97r5wzn3-58").last().number)
+    }
+
+    /**
+     * Thread page 2289 of the RTX thread, made from page 2290 (no fixture has it): page 2290's 17 posts (45781-45797)
+     * numbered 17 lower, so they end at 45780 where page 2289 does, with reply ids of their own.
+     */
+    private fun threadPage2289(): String = html("thread_97r5wzn3_last.html")
+        .replace(Regex("""var\s+thread_page\s*=\s*\d+"""), "var thread_page = 2289")
+        .replace(Regex("""data-replynum="(\d+)"""")) { "data-replynum=\"${it.groupValues[1].toInt() - 17}\"" }
+        .replace(Regex("""data-replyid="(\d+)"""")) { "data-replyid=\"${it.groupValues[1].toLong() - 1_000_000}\"" }
+
+    @Test
+    fun `an archive lagging the thread is filled from the thread's own pages`() = runTest {
+        // Whirlpool's archive ends at 45765 though the thread is at 45797: 32 posts, more than the last thread page holds.
+        enqueue("thread_97r5wzn3_last.html")
+        server.enqueue(MockResponse.Builder().body(archiveUpTo(45765)).build())
+        server.enqueue(MockResponse.Builder().body(threadPage2289()).build())
+        val opened = repo.open(rtx)
+        assertEquals(listOf("/thread/97r5wzn3?p=-1", "/archive/97r5wzn3-58", "/thread/97r5wzn3?p=2289"), requests())
+        assertEquals(0, opened.behind)
+        val posts = repo.posts(rtx, "/archive/97r5wzn3-58")
+        assertTrue((45766..45797).all { n -> posts.any { it.number == n } }, "the gap is filled")
+        assertEquals(45797, posts.last().number)
+        assertEquals(posts.map { it.number }.sorted(), posts.map { it.number }, "in order, nothing twice")
+        assertEquals(posts.size, posts.map { it.number }.toSet().size)
+
+        // Up to date now: opening again fetches nothing, rather than the archive page every time.
+        val again = repo.open(rtx)
+        assertEquals(emptyList(), requests())
+        assertEquals(0, again.behind)
+    }
+
+    @Test
+    fun `an archive too far behind is not filled, and says how far`() = runTest {
+        // 45620 to 45797: nine thread pages, more than FILL_MAX_PAGES.
+        enqueue("thread_97r5wzn3_last.html")
+        server.enqueue(MockResponse.Builder().body(archiveUpTo(45620)).build())
+        val opened = repo.open(rtx)
+        assertEquals(listOf("/thread/97r5wzn3?p=-1", "/archive/97r5wzn3-58"), requests(), "no thread pages fetched")
+        assertEquals(45797 - 45620, opened.behind)
+        assertEquals(45620, repo.posts(rtx, "/archive/97r5wzn3-58").last().number)
     }
 
     @Test

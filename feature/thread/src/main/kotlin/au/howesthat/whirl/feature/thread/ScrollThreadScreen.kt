@@ -85,6 +85,8 @@ internal sealed interface ScrollRow {
     data class PostRow(val post: UiPost) : ScrollRow { override val key: Any = post.post.replyId }
     data class Later(val page: Int, val pages: Int, val label: String?) : ScrollRow { override val key = "later" }
     data object MarkRead : ScrollRow { override val key = "mark_read" }
+    /** The archive lags the thread: [count] newer posts, from [from], are only on the thread's own pages. */
+    data class Behind(val count: Int, val from: Int) : ScrollRow { override val key = "behind" }
     data class FilterHeader(val filtered: Filtered, val pages: Int, val toPost: Int?) : ScrollRow { override val key = "filter" }
     /** Find's offer to search the earlier pages for [query]. */
     data class SearchThread(val query: String) : ScrollRow { override val key = "search_thread" }
@@ -122,7 +124,10 @@ internal fun scrollRows(state: ScrollUiState, firstUnread: Int?, markReadButton:
         val index = state.window.last().index + 1
         add(ScrollRow.Later(index + 1, thread.pages.size, thread.pages[index].label))
     }
-    if (markReadButton && state.atEnd) add(ScrollRow.MarkRead)
+    // Mark as read only at the thread's newest post: where the archive lags the thread, the newer posts are not here yet.
+    if (state.atEnd && state.behind > 0) {
+        add(ScrollRow.Behind(state.behind, (state.posts.lastOrNull()?.post?.number ?: 0) + 1))
+    } else if (markReadButton && state.atNewest) add(ScrollRow.MarkRead)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -325,6 +330,12 @@ internal fun ScrollThread(
                                     stringResource(R.string.scroll_search_for, row.query),
                                     loading = false,
                                     onClick = { viewModel.searchThread(row.query) },
+                                )
+                                is ScrollRow.Behind -> LoadRow(
+                                    stringResource(R.string.scroll_behind_read_in_pages),
+                                    pluralStringResource(R.plurals.scroll_behind, row.count, row.count),
+                                    loading = false,
+                                    onClick = { onReadInPages(row.from) },
                                 )
                                 ScrollRow.MarkRead -> Box(Modifier.readableWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                     FilledTonalButton(onClick = { viewModel.perform(WatchAction.MARK_READ) }) {

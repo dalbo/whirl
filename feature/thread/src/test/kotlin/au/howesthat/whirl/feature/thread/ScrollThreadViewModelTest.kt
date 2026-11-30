@@ -10,6 +10,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import au.howesthat.whirl.core.data.AccountGeneration
 import au.howesthat.whirl.core.data.ArchiveRepository
+import au.howesthat.whirl.core.model.ThreadId
 import au.howesthat.whirl.core.data.ForumRepository
 import au.howesthat.whirl.core.data.LibraryRepository
 import au.howesthat.whirl.core.data.SettingsRepository
@@ -285,10 +286,14 @@ class ScrollThreadViewModelTest {
 
     @Test
     fun `refresh at an earlier page still adds new posts to the newest page in the window`() = runTest {
-        enqueue("thread_97r5wzn3_last.html")
+        // Page 58 cached up to 45790. The opening check fails, so the reader shows it as cached (a check that worked
+        // would bring it up to the thread's 45797 at once).
         server.enqueue(MockResponse.Builder().body(archiveUpTo(45790)).build())
+        archive.loadPages(ThreadId("97r5wzn3"), listOf("/archive/97r5wzn3-58"), ArchiveRepository.Need.BODIES)
+        server.enqueue(MockResponse.Builder().code(500).body("").build())
         val vm = viewModel(ThreadRoute("97r5wzn3", -1))
         await { vm.scrollTo.filterNotNull().first() }
+        await { vm.state.first { it.loading == null } }
         vm.scrollHandled()
         cachePage57(vm)
         vm.loadEarlier()

@@ -83,6 +83,13 @@ class ScrollReaderTest {
         val end = ScrollUiState(thread = thread, window = listOf(page(2, 1601)))
         assertEquals(ScrollRow.MarkRead, scrollRows(end, firstUnread = null, markReadButton = true).last())
         assertEquals(ScrollRow.PostRow(end.posts[0]), scrollRows(end, firstUnread = null, markReadButton = false).last())
+
+        // Whirlpool's archive lags the thread by more than Whirl fills in: the end of the archive is not the newest
+        // post, so no Mark as read, and the newer posts are a tap away in pages (from the post after the last shown).
+        val behind = end.copy(behind = 69)
+        assertTrue(scrollRows(behind, firstUnread = null, markReadButton = true).none { it == ScrollRow.MarkRead })
+        assertEquals(ScrollRow.Behind(69, from = 1602), scrollRows(behind, firstUnread = null, markReadButton = true).last())
+        assertEquals(ScrollRow.Behind(69, from = 1602), scrollRows(behind, firstUnread = null, markReadButton = false).last())
     }
 
     @Test
