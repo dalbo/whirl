@@ -105,7 +105,7 @@ fun PostBodyView(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             blocks.forEach { block ->
                 when (block) {
-                    is Block.QuoteAttribution -> Text(
+                    is Block.QuoteAttribution -> MarkedText(
                         highlighted(block.text, marks),
                         modifier = block.postId?.let { id -> Modifier.clickable(role = Role.Button) { onQuote(id) } } ?: Modifier,
                         style = textStyle,
@@ -116,9 +116,9 @@ fun PostBodyView(
                         val text = rememberAnnotated(block.inlines, colors, onLink, revealed.value, reveal, marks)
                         val quote = if (boxedQuotes && !inQuote) wholeQuote(block.inlines) else null
                         if (quote == null) {
-                            Text(text, style = textStyle)
+                            MarkedText(text, style = textStyle)
                         } else {
-                            QuoteBox(colors.quote(quote)) { Text(text, style = textStyle) }
+                            QuoteBox(colors.quote(quote)) { MarkedText(text, style = textStyle) }
                         }
                     }
                     is Block.Quote -> when (val kind = block.kind) {
@@ -144,7 +144,7 @@ fun PostBodyView(
                                         val marker = if (list.ordered) "${i + 1}." else BULLETS[depth % BULLETS.size]
                                         if (item.inlines.isEmpty()) Box(Modifier.width(16.dp)) else Text(marker, style = textStyle)
                                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            if (item.inlines.isNotEmpty()) Text(rememberAnnotated(item.inlines, colors, onLink, revealed.value, reveal, marks), style = textStyle)
+                                            if (item.inlines.isNotEmpty()) MarkedText(rememberAnnotated(item.inlines, colors, onLink, revealed.value, reveal, marks), style = textStyle)
                                             item.sublists.forEach { ListView(it, depth + 1) }
                                         }
                                     }
@@ -154,9 +154,9 @@ fun PostBodyView(
                         ListView(block, 0)
                     }
                     is Block.Code -> Surface(color = colors.codeBackground, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
-                        Text(
+                        MarkedText(
                             highlighted(block.text, marks),
-                            Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState()).padding(8.dp),
                             style = textStyle.copy(fontFamily = FontFamily.Monospace),
                         )
                     }
@@ -175,7 +175,7 @@ fun PostBodyView(
                     }
                     Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     is Block.Table -> TableView(block) { cell ->
-                        Text(
+                        MarkedText(
                             rememberAnnotated(cell.inlines, colors, onLink, revealed.value, reveal, marks),
                             style = textStyle,
                             textAlign = when (cell.align) {
@@ -190,7 +190,8 @@ fun PostBodyView(
             }
         }
     }
-    Blocks(body.blocks, inQuote = false, modifier)
+    // A long post's match can be below the screen once the post is scrolled to: bring the match itself into view.
+    BringMatchIntoView(highlight, marks?.second) { root -> Blocks(body.blocks, inQuote = false, modifier.then(root)) }
 }
 
 /** A table as a grid of equal columns (enough for the short tables in posts), the header row shaded. */

@@ -22,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
@@ -175,7 +177,7 @@ internal fun PostHeader(p: Post, onUser: () -> Unit, highlight: FindHighlight?) 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(
                 highlighted(p.author.name, highlight?.let { it.query to it.style() }),
-                Modifier.weight(1f, fill = false).clickable(role = Role.Button, onClick = onUser),
+                Modifier.weight(1f, fill = false).touchTarget().clickable(role = Role.Button, onClick = onUser).padding(vertical = NAME_REACH),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
@@ -202,4 +204,18 @@ internal fun PostHeader(p: Post, onUser: () -> Unit, highlight: FindHighlight?) 
         }
         p.quip?.let { Text(it, style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+}
+
+/** How far the name's tap area reaches above and below the name: 20 dp of text plus this twice is 48 dp. */
+private val NAME_REACH = 14.dp
+
+/**
+ * The name's tap area, [NAME_REACH] above and below the name and at least 48 dp wide, laid out as if it were only the
+ * name: it overlaps the post's top padding and the line under the name, neither of which takes a tap, so the header
+ * looks as it did.
+ */
+private fun Modifier.touchTarget(): Modifier = widthIn(min = 48.dp).layout { measurable, constraints ->
+    val reach = NAME_REACH.roundToPx()
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, (placeable.height - 2 * reach).coerceAtLeast(0)) { placeable.place(0, -reach) }
 }
