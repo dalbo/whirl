@@ -310,7 +310,7 @@ class RepositoryTest {
             nightStart = LocalTime.of(21, 30), nightEnd = LocalTime.of(6, 15), postFontSize = PostFontSize.LARGE,
             textScale = TextScale.LARGER, screenAnimations = false, twoPane = true, twoPaneLandscapeOnly = true,
             browserApp = true, watchedNotify = true, notifyIntervalMinutes = 15, notifyStyle = NotifyStyle.PER_THREAD,
-            notifyKeepUntilRead = true, openThreadsInBrowser = true, loadPublicAtBottom = true, loadPrivateAtBottom = true, readThreadsAsScroll = true,
+            notifyKeepUntilRead = true, notifyPosts = Choice.OFF, openThreadsInBrowser = true, loadPublicAtBottom = true, loadPrivateAtBottom = true, readThreadsAsScroll = true,
             recentHistoryDays = 30, loadRecentAtTop = true, ignoreOwnRepliesRecent = true, loadWatchedAtTop = true,
             ignoreOwnRepliesWatched = true, watchedAutoMarkAsRead = true, watchedBackToList = true, watchUndo = false,
             undoSeconds = 10,
@@ -354,6 +354,24 @@ class RepositoryTest {
         settings.update { it.copy(theme = ThemeMode.DARK) }
         assertEquals(setOf("theme", "palette"), stored())
         assertEquals("whirl", settings.settings.first().palette)
+    }
+
+    @Test
+    fun `new posts in notifications are off by default, and a choice either way is stored and kept`() = runTest {
+        suspend fun stored() = store.data.first().asMap().mapKeys { it.key.name }
+        assertEquals(Choice.DEFAULT, settings.settings.first().notifyPosts)
+        assertFalse(settings.settings.first().showPostsInNotifications)
+        assertEquals(emptyMap(), stored(), "the default is not stored, so a later default reaches this user")
+
+        // Turned off while the default is off: still stored, so a later default of on leaves this person out.
+        settings.update { it.copy(notifyPosts = Choice.of(false)) }
+        assertEquals("OFF", stored()["notify_posts"])
+        assertFalse(settings.settings.first().notifyPosts.resolve(default = true))
+
+        settings.update { it.copy(notifyPosts = Choice.of(true)) }
+        assertEquals("ON", stored()["notify_posts"])
+        assertTrue(settings.settings.first().showPostsInNotifications)
+        assertTrue(Choice.DEFAULT.resolve(default = true), "someone who never chose follows a new default")
     }
 
     @Test

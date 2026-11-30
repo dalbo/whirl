@@ -139,6 +139,7 @@ internal val SETTING_FIELDS: List<SettingField<*, *>> = listOf(
     int("notify_interval", Settings::notifyIntervalMinutes, Settings.NOTIFY_INTERVALS) { copy(notifyIntervalMinutes = it) },
     enum("notify_style", Settings::notifyStyle) { copy(notifyStyle = it) },
     bool("notify_keep_until_read", Settings::notifyKeepUntilRead) { copy(notifyKeepUntilRead = it) },
+    enum("notify_posts", Settings::notifyPosts) { copy(notifyPosts = it) },
     bool("open_threads_in_browser", Settings::openThreadsInBrowser) { copy(openThreadsInBrowser = it) },
     bool("load_public_at_bottom", Settings::loadPublicAtBottom) { copy(loadPublicAtBottom = it) },
     bool("load_private_at_bottom", Settings::loadPrivateAtBottom) { copy(loadPrivateAtBottom = it) },
