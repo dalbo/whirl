@@ -60,6 +60,15 @@ lock), the app is in setup, and setup already starts from the stored settings (`
 restored theme and notification choices are shown, not reset. The reverse (key without settings) cannot happen: every
 rule that carries the key also carries settings.
 
+*Changed after v1.10 (review of 2026-11-30, finding 3):* an update from v1.8 left the key in
+`settings.preferences_pb` until the app first ran, and Auto Backup does not run the app's code, so on Android 8–8.1, or
+9–11 with no screen lock, the next backup could upload the key unencrypted. The settings now live in
+`settings_v2.preferences_pb`, a name no version that stored the key wrote, filled once by `MoveSettingsOver` (settings
+and markers only); `MoveAccountOut` still moves the account from the old file, and each removes what it copied, so the
+old file ends empty. The old file is backed up like the account file (v28: only with `clientSideEncryption` or
+`deviceToDeviceTransfer`; 31+: under `disableIfNoEncryptionCapabilities`; never on 26–27), so a backup taken by v1.9 or
+v1.10 still restores its settings, except onto Android 8–8.1.
+
 ### Steps (one PR each, in order; 1–3 ship in one release)
 1. **Account store.** A second DataStore, `account`, behind `SettingsRepository`'s unchanged API (`account`,
    `isSetupDone`, `apiKey()`, `signIn`, `signOut`, `setSetupDone`). Both stores are built in a Hilt

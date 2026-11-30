@@ -59,7 +59,8 @@ class CheckAlarm @Inject constructor(
     suspend fun ensure(intervalMinutes: Int) {
         val pending = prefs.getLong(KEY_NEXT, 0) > clock.millis() &&
             prefs.getInt(KEY_INTERVAL, 0) == intervalMinutes &&
-            prefs.getInt(KEY_BOOT, -1) == bootCount()
+            prefs.getInt(KEY_BOOT, -1) == bootCount() &&
+            alarmIntentExists()
         if (!pending) arm(intervalMinutes)
     }
 
@@ -76,8 +77,18 @@ class CheckAlarm @Inject constructor(
         prefs.edit { clear() }
     }
 
-    /** When the alarm is due, or null when none is set (a reboot clears alarms). */
-    fun next(): Instant? = prefs.getLong(KEY_NEXT, 0).takeIf { it > 0 && prefs.getInt(KEY_BOOT, -1) == bootCount() }?.let(Instant::ofEpochMilli)
+    /** When the alarm is due, or null when none is set (a reboot or a force stop clears alarms). */
+    fun next(): Instant? = prefs.getLong(KEY_NEXT, 0)
+        .takeIf { it > 0 && prefs.getInt(KEY_BOOT, -1) == bootCount() && alarmIntentExists() }?.let(Instant::ofEpochMilli)
+
+    /**
+     * A force stop removes the app's alarms and PendingIntents but keeps its preferences, so the stored alarm counts
+     * only while its PendingIntent is still there. (The intent can outlive its alarm, never the other way round.)
+     */
+    private fun alarmIntentExists(): Boolean = PendingIntent.getBroadcast(
+        context, 0, Intent(context, CheckAlarmReceiver::class.java).setAction(ACTION_CHECK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE,
+    ) != null
 
     /** Alarms do not survive a reboot; the boot count says whether the stored one is from this boot. */
     private fun bootCount(): Int = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)

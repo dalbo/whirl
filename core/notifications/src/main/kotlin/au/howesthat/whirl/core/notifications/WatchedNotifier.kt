@@ -1,6 +1,7 @@
 package au.howesthat.whirl.core.notifications
 
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -51,9 +52,11 @@ import javax.inject.Singleton
  * Between checks, [sync] keeps whatever is showing in step with the watched list in the app (read, marked read or
  * unwatched there), without alerting and without bringing back a dismissed notification.
  *
- * While the app is in the foreground ([AppVisits.inForeground]) it never posts over what you are doing: a check's
- * new replies are posted silently, and [sync] only takes away (a thread read in the app), never re-posts. A re-post,
- * even a silent one, showed as a new notification on some phones (Martin's report, Whirl thread reply 76937234).
+ * While the app is in the foreground ([AppVisits.inForeground]) it never posts over what you are doing: a check posts
+ * only its new replies, silently, and otherwise, like [sync], only takes away (a thread read in the app). A re-post,
+ * even a silent one, showed as a new notification on some phones (Martin's report, Whirl thread reply 76937234), so
+ * nothing unchanged is posted again then, and a sync never posts an unchanged notification in the background either
+ * (such as the first sync in a new process, which runs before the app counts as in the foreground).
  */
 @Singleton
 class WatchedNotifier @Inject constructor(
@@ -73,7 +76,8 @@ class WatchedNotifier @Inject constructor(
 
     /**
      * The new posts last fetched for each thread showing (Settings › Show new posts), so a sync keeps them; a thread
-     * with newer replies gets them from its next check. Gone with the process: a later sync then shows the counts.
+     * with newer replies gets them from its next check. Gone with the process: what is showing keeps its posts (an
+     * unchanged notification is not posted again), and one that changes shows the counts.
      */
     private val newPosts = ConcurrentHashMap<ThreadId, NewPosts>()
 
@@ -100,8 +104,15 @@ class WatchedNotifier @Inject constructor(
         } else {
             newPosts.clear()
         }
-        // In the app the list is in front of you: new replies are posted without sound, vibration or a pop-up.
-        posting.withLock { render(plan.threads, plan.newIds, s, alert = !visits.inForeground) }
+        posting.withLock {
+            when {
+                !visits.inForeground -> render(plan.threads, plan.newIds, s)
+                // In the app the list is in front of you: nothing new only takes away, as a sync does, and new replies
+                // are posted without sound, vibration or a pop-up, leaving the rest as it is.
+                plan.newIds.isEmpty() -> removeRead(plan.threads, s)
+                else -> render(plan.threads, plan.newIds, s, alert = false, onlyChanged = true)
+            }
+        }
         // Muted threads are recorded too, so one unmuted later alerts only for a reply newer than this.
         val seen = notifiable(unread, me, s.ignoreOwnRepliesWatched)
         notified.put(seen.map { NotifiedEntity(it.id.value, it.lastDate.toInstant().toEpochMilli()) })
@@ -121,10 +132,14 @@ class WatchedNotifier @Inject constructor(
         if (!s.watchedNotify || !canNotify()) return
         val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
         newPosts.keys.retainAll(threads.map { it.id }.toSet())
+        if (!s.showPostsInNotifications) newPosts.clear()
         posting.withLock {
             val restyled = showingInOtherStyle(s.notifyStyle)
-            // A style change is made in Settings, so in the foreground too it carries what is showing over.
-            if (visits.inForeground && !restyled) removeRead(threads, s) else render(threads, newIds = emptySet(), s)
+            val postsTurnedOff = !s.showPostsInNotifications && showingPosts()
+            // A style change, or Show new posts turned off, is made in Settings, so in the foreground too it is applied to
+            // what is showing.
+            if (visits.inForeground && !restyled && !postsTurnedOff) removeRead(threads, s)
+            else render(threads, newIds = emptySet(), s, onlyChanged = true)
         }
     }
 
@@ -159,10 +174,16 @@ class WatchedNotifier @Inject constructor(
         }
     }
 
+    /** Some notification showing has new posts in it. */
+    private fun showingPosts(): Boolean = context.getSystemService(NotificationManager::class.java).activeNotifications
+        .any { it.notification.extras.getBoolean(EXTRA_WITH_POSTS) }
+
     /** Runs [sync] whenever the app's Unread list or the notification settings change. Called once at startup. */
     fun keepInSync(scope: CoroutineScope) {
         scope.launch {
-            val shape = settings.settings.map { listOf(it.notifyStyle, it.notifyKeepUntilRead, it.ignoreOwnRepliesWatched, it.watchedNotify) }
+            val shape = settings.settings.map {
+                listOf(it.notifyStyle, it.notifyKeepUntilRead, it.ignoreOwnRepliesWatched, it.watchedNotify, it.showPostsInNotifications)
+            }
                 .distinctUntilChanged()
             combine(watched.watched(unreadOnly = true).map { it.value }.distinctUntilChanged(), shape, library.mutedThreads) { unread, _, _ -> unread }
                 .collect { sync(it) }
@@ -191,6 +212,7 @@ class WatchedNotifier @Inject constructor(
      * rejected it (rolled back) or an account switch dropped it.
      */
     suspend fun act(action: WatchAction, ids: List<ThreadId>): Boolean {
+        val posts = ids.mapNotNull { id -> newPosts[id]?.let { id to it } }.toMap()
         val sent = when (queue.awaitSend(queue.perform(action, ids, undoable = false), ACT_WAIT)) {
             SendResult.SentOrQueued -> true
             is SendResult.Rejected, SendResult.Dropped -> false
@@ -200,8 +222,23 @@ class WatchedNotifier @Inject constructor(
             manager.cancel(NOTIFICATION_ID)
             ids.forEach { manager.cancel(it.value, THREAD_NOTIFICATION_ID) }
             sync(watched.watched(unreadOnly = true).first().value)
+        } else {
+            keep(ids, posts)
         }
         return sent
+    }
+
+    /**
+     * [act] failed: the action was applied to the lists at once and then rolled back, and a sync in between took the
+     * notification away (a sync never brings one back). Posts it again, silently, with the [posts] it had.
+     */
+    private suspend fun keep(ids: List<ThreadId>, posts: Map<ThreadId, NewPosts>) {
+        val s = settings.settings.first()
+        if (!s.watchedNotify || !canNotify()) return
+        val unread = watched.watched(unreadOnly = true).first().value
+        val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
+        if (s.showPostsInNotifications) posts.filterKeys { id -> threads.any { it.id == id } }.forEach { (id, p) -> newPosts.putIfAbsent(id, p) }
+        posting.withLock { render(threads, newIds = emptySet(), s, alert = false, onlyChanged = true, restore = ids.toSet()) }
     }
 
     /** Creates the channel; safe to call repeatedly. Called at startup so its settings exist before the first alert. */
@@ -215,36 +252,60 @@ class WatchedNotifier @Inject constructor(
     }
 
     /**
-     * Shows [threads]: the ones in [newIds] with an alert, the rest only where something is already showing for them.
-     * Switching style carries what was showing over to the new style.
+     * Shows [threads]: the ones in [newIds] with an alert, the rest only where something is already showing for them
+     * (or they are in [restore]). Switching style carries what was showing over to the new style. With [onlyChanged],
+     * a notification showing just as it would be posted is left alone.
      */
-    private fun render(threads: List<WatchedThread>, newIds: Set<ThreadId>, s: Settings, alert: Boolean = true) {
+    private fun render(
+        threads: List<WatchedThread>,
+        newIds: Set<ThreadId>,
+        s: Settings,
+        alert: Boolean = true,
+        onlyChanged: Boolean = false,
+        restore: Set<ThreadId> = emptySet(),
+    ) {
         if (threads.isEmpty()) return cancel()
         val active = context.getSystemService(NotificationManager::class.java).activeNotifications
-        val summaryShowing = active.any { it.id == NOTIFICATION_ID && it.tag == null }
-        val threadsShowing = active.filter { it.id == THREAD_NOTIFICATION_ID }.mapNotNull { it.tag }.toSet()
+        val summary = active.firstOrNull { it.id == NOTIFICATION_ID && it.tag == null }?.notification
+        val summaryShowing = summary != null
+        val threadsShowing = active.filter { it.id == THREAD_NOTIFICATION_ID }.mapNotNull { n -> n.tag?.let { it to n.notification } }.toMap()
         createChannel()
         when (s.notifyStyle) {
             NotifyStyle.SUMMARY -> {
-                val showing = summaryShowing || threadsShowing.isNotEmpty()
+                val showing = summaryShowing || threadsShowing.isNotEmpty() || threads.any { it.id in restore }
                 manager.cancel(GROUP_SUMMARY_ID)
-                threadsShowing.forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
+                threadsShowing.keys.forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
+                val unchanged = onlyChanged && summary != null && summary.shows(threads, s) &&
+                    (summary.flags and Notification.FLAG_AUTO_CANCEL != 0) == !s.notifyKeepUntilRead
                 when {
                     newIds.isNotEmpty() -> showSummary(threads, alert = alert, s.notifyKeepUntilRead)
-                    showing -> showSummary(threads, alert = false, s.notifyKeepUntilRead)
+                    showing && !unchanged -> showSummary(threads, alert = false, s.notifyKeepUntilRead)
                 }
             }
             NotifyStyle.PER_THREAD -> {
                 // Coming from the summary style: everything it listed was showing.
                 if (summaryShowing) manager.cancel(NOTIFICATION_ID)
                 val ids = threads.map { it.id.value }.toSet()
-                (threadsShowing - ids).forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
-                val toShow = threads.filter { it.id in newIds || summaryShowing || it.id.value in threadsShowing }
-                toShow.forEach { showThread(it, alert = alert && it.id in newIds) }
-                if (toShow.isEmpty()) manager.cancel(GROUP_SUMMARY_ID) else showGroupSummary(toShow)
+                (threadsShowing.keys - ids).forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
+                val toShow = threads.filter { it.id in newIds || summaryShowing || it.id.value in threadsShowing || it.id in restore }
+                toShow.forEach { thread ->
+                    val unchanged = onlyChanged && thread.id !in newIds && threadsShowing[thread.id.value]?.shows(listOf(thread), s) == true
+                    if (!unchanged) showThread(thread, alert = alert && thread.id in newIds)
+                }
+                val group = active.firstOrNull { it.id == GROUP_SUMMARY_ID && it.tag == null }?.notification
+                val groupUnchanged = onlyChanged && toShow.none { it.id in newIds } && group?.shows(toShow, s) == true
+                when {
+                    toShow.isEmpty() -> manager.cancel(GROUP_SUMMARY_ID)
+                    !groupUnchanged -> showGroupSummary(toShow)
+                }
             }
         }
     }
+
+    /** This notification, as posted, lists [threads] with their counts, and has no posts that [s] would now leave out. */
+    private fun Notification.shows(threads: List<WatchedThread>, s: Settings): Boolean =
+        extras.shownThreads() == threads.associate { it.id.value to it.unreadCount } &&
+            (s.showPostsInNotifications || !extras.getBoolean(EXTRA_WITH_POSTS))
 
     private fun canNotify(): Boolean = canPostNotifications(context)
 
@@ -313,7 +374,7 @@ class WatchedNotifier @Inject constructor(
     private fun showSummary(threads: List<WatchedThread>, alert: Boolean, keepUntilRead: Boolean) {
         val notification = builder(alert)
             .listing(threads)
-            .addExtras(Bundle().apply { putStringArray(EXTRA_SHOWN, threads.map { "${it.id.value}:${it.unreadCount}" }.toTypedArray()) })
+            .addExtras(shownExtras(threads))
             // With posts in its lines, the lock screen shows only the title and counts.
             .apply { if (threads.any { newPosts.containsKey(it.id) }) setPublicVersion(builder(alert = false).listingCounts(threads).build()) }
             .setAutoCancel(!keepUntilRead)
@@ -331,6 +392,7 @@ class WatchedNotifier @Inject constructor(
             .setGroupSummary(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(openWatched())
+            .addExtras(shownExtras(threads))
             .build()
         manager.notify(GROUP_SUMMARY_ID, notification)
     }
@@ -350,21 +412,24 @@ class WatchedNotifier @Inject constructor(
             .setAutoCancel(true)
             .setContentIntent(openThread(thread))
             .actions(listOf(thread.id), key = thread.id.value)
+            .addExtras(shownExtras(listOf(thread)))
             .apply { newPosts[thread.id]?.let { conversation(thread, it) } }
             .build()
         manager.notify(thread.id.value, THREAD_NOTIFICATION_ID, notification)
     }
 
     /**
-     * A thread's new posts as a conversation: each post a message from its poster, oldest first, after "+N earlier
-     * posts" when not all of them fit. The lock screen shows only the thread and its count ([setPublicVersion]).
+     * A thread's new posts as a conversation: each post a message from its poster, oldest first, with "+N earlier posts"
+     * beside the forum when not all of them fit (as a message it would be the reader's). The lock screen shows only the
+     * thread and its count ([setPublicVersion]).
      */
     private fun NotificationCompat.Builder.conversation(thread: WatchedThread, new: NewPosts): NotificationCompat.Builder {
         val me = Person.Builder().setName(context.getString(R.string.notify_you)).build()
         val style = NotificationCompat.MessagingStyle(me).setConversationTitle(thread.title).setGroupConversation(true)
         val start = new.posts.firstNotNullOfOrNull { it.postedAt }?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: thread.lastDate.toInstant().toEpochMilli()
         if (new.earlier > 0) {
-            style.addMessage(context.resources.getQuantityString(R.plurals.notify_earlier, new.earlier, new.earlier), start - 1, null as Person?)
+            val earlier = context.resources.getQuantityString(R.plurals.notify_earlier, new.earlier, new.earlier)
+            setSubText(context.getString(R.string.notify_sub_earlier, thread.forumName, earlier))
         }
         new.posts.forEach { post ->
             val at = post.postedAt?.atZone(SYDNEY)?.toInstant()?.toEpochMilli() ?: start
@@ -378,6 +443,12 @@ class WatchedNotifier @Inject constructor(
             .setContentText(context.resources.getQuantityString(R.plurals.notify_unread_posts, posts, posts))
             .build()
         return setStyle(style).setPublicVersion(public).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+    }
+
+    /** What a notification for [threads] shows ([EXTRA_SHOWN], [EXTRA_WITH_POSTS]), so a later render can tell if it changed. */
+    private fun shownExtras(threads: List<WatchedThread>) = Bundle().apply {
+        putStringArray(EXTRA_SHOWN, threads.map { "${it.id.value}:${it.unreadCount}" }.toTypedArray())
+        putBoolean(EXTRA_WITH_POSTS, threads.any { newPosts.containsKey(it.id) })
     }
 
     private fun launchIntent() = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent())
@@ -436,8 +507,11 @@ class WatchedNotifier @Inject constructor(
         /** Whirlpool's times are Sydney's (`Post.postedAt`). */
         private val SYDNEY = ZoneId.of("Australia/Sydney")
 
-        /** On the summary: the threads it lists, as "id:unread", so a sync in the foreground can tell if it changed. */
+        /** On each notification: the threads it lists, as "id:unread", so a sync can tell if it changed. */
         private const val EXTRA_SHOWN = "au.howesthat.whirl.SHOWN_THREADS"
+
+        /** On each notification: whether it shows new posts, so turning Show new posts off can take them away. */
+        private const val EXTRA_WITH_POSTS = "au.howesthat.whirl.WITH_POSTS"
 
         private fun Bundle.shownThreads(): Map<String, Int> = getStringArray(EXTRA_SHOWN).orEmpty().associate { entry ->
             entry.substringBeforeLast(':') to (entry.substringAfterLast(':').toIntOrNull() ?: -1)
