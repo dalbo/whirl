@@ -265,18 +265,22 @@ private fun ThreadPager(
     var picking by remember { mutableStateOf(false) }
     val findQuery by viewModel.findQuery.collectAsStateWithLifecycle()
     val find by viewModel.findMatches.collectAsStateWithLifecycle()
-    // Which match next/previous last went to; starts again on a new page or query.
-    var findIndex by remember(find?.page, findQuery) { mutableIntStateOf(-1) }
+    // Which match next/previous last went to, by reply id, so a refresh that changes the page's matches keeps it (as the
+    // scroll reader does); starts again on a new page or query.
+    var currentMatch by remember(find?.page, findQuery) { mutableStateOf<Long?>(null) }
     var findStep by remember(find?.page, findQuery) { mutableStateOf<FindStep?>(null) }
     val matchIds = find?.replyIds.orEmpty()
+    val findIndex = matchIds.indexOf(currentMatch)
     // The bar is handed a lambda that reads the current step: Compose keeps the first `::step` it is given (references
     // to one local function are equal), and that one held the matches and index from when find opened.
     val step by rememberUpdatedState { by: Int ->
         val f = find
-        if (f != null && f.replyIds.isNotEmpty()) {
-            findIndex = if (findIndex < 0) (if (by > 0) 0 else f.replyIds.lastIndex) else (findIndex + by).mod(f.replyIds.size)
-            findStep = FindStep()
-            viewModel.showMatch(f.page, f.replyIds[findIndex])
+        if (f != null) {
+            stepMatch(f.replyIds, currentMatch, by)?.let {
+                currentMatch = it
+                findStep = FindStep()
+                viewModel.showMatch(f.page, it)
+            }
         }
     }
     OnFindShortcut { if (findQuery == null) viewModel.setFindQuery("") }
@@ -343,7 +347,7 @@ private fun ThreadPager(
                 )
             },
         )
-        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, matchIds.getOrNull(findIndex), findStep)
+        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, currentMatch?.takeIf { it in matchIds }, findStep)
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 0) { index ->
             val current = index == pager.settledPage
             PageContent(

@@ -127,13 +127,22 @@ class WatchedNotifier @Inject constructor(
     }
 
     /** Brings what is showing in line with [unread] (the app's Unread list) and the style setting, silently. */
-    suspend fun sync(unread: List<WatchedThread>) {
+    suspend fun sync(unread: List<WatchedThread>) = sync { unread }
+
+    /**
+     * [sync] against the Unread list as it is now, read under the posting lock. [keepInSync] uses this rather than the
+     * list its flow emitted: a sync for a button's local change that runs late, after the send was rejected, rolled back
+     * and [keep] posted the notification again, would otherwise take it away with the stale list.
+     */
+    private suspend fun syncNow() = sync { watched.watched(unreadOnly = true).first().value }
+
+    private suspend fun sync(read: suspend () -> List<WatchedThread>) {
         val s = settings.settings.first()
         if (!s.watchedNotify || !canNotify()) return
-        val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
-        newPosts.keys.retainAll(threads.map { it.id }.toSet())
-        if (!s.showPostsInNotifications) newPosts.clear()
         posting.withLock {
+            val threads = notifiable(read(), settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
+            newPosts.keys.retainAll(threads.map { it.id }.toSet())
+            if (!s.showPostsInNotifications) newPosts.clear()
             val restyled = showingInOtherStyle(s.notifyStyle)
             val postsTurnedOff = !s.showPostsInNotifications && showingPosts()
             // A style change, or Show new posts turned off, is made in Settings, so in the foreground too it is applied to
@@ -185,8 +194,8 @@ class WatchedNotifier @Inject constructor(
                 listOf(it.notifyStyle, it.notifyKeepUntilRead, it.ignoreOwnRepliesWatched, it.watchedNotify, it.showPostsInNotifications)
             }
                 .distinctUntilChanged()
-            combine(watched.watched(unreadOnly = true).map { it.value }.distinctUntilChanged(), shape, library.mutedThreads) { unread, _, _ -> unread }
-                .collect { sync(it) }
+            combine(watched.watched(unreadOnly = true).map { it.value }.distinctUntilChanged(), shape, library.mutedThreads) { _, _, _ -> }
+                .collect { syncNow() }
         }
         // A mute lasts while the thread is watched: each new fetch of the All list forgets the others. Only a fetch made
         // after start counts (the cached list can be stale: a thread watched on the website since is missing), and the
@@ -235,10 +244,12 @@ class WatchedNotifier @Inject constructor(
     private suspend fun keep(ids: List<ThreadId>, posts: Map<ThreadId, NewPosts>) {
         val s = settings.settings.first()
         if (!s.watchedNotify || !canNotify()) return
-        val unread = watched.watched(unreadOnly = true).first().value
-        val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
-        if (s.showPostsInNotifications) posts.filterKeys { id -> threads.any { it.id == id } }.forEach { (id, p) -> newPosts.putIfAbsent(id, p) }
-        posting.withLock { render(threads, newIds = emptySet(), s, alert = false, onlyChanged = true, restore = ids.toSet()) }
+        posting.withLock {
+            val unread = watched.watched(unreadOnly = true).first().value
+            val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
+            if (s.showPostsInNotifications) posts.filterKeys { id -> threads.any { it.id == id } }.forEach { (id, p) -> newPosts.putIfAbsent(id, p) }
+            render(threads, newIds = emptySet(), s, alert = false, onlyChanged = true, restore = ids.toSet())
+        }
     }
 
     /** Creates the channel; safe to call repeatedly. Called at startup so its settings exist before the first alert. */
