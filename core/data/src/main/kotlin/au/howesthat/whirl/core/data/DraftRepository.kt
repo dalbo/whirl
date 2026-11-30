@@ -48,6 +48,14 @@ class DraftRepository @Inject constructor(private val dao: DraftDao, private val
     suspend fun delete(threadId: ThreadId) = mutex.withLock { dao.delete(threadId.value) }
 
     /**
+     * Undo of a delete: [draft] back as it was, unless the thread has a draft again since (the writer beside the list
+     * saved newer text), which it would overwrite.
+     */
+    suspend fun restore(draft: Draft) = mutex.withLock {
+        if (dao.get(draft.threadId.value) == null) write(draft.threadId, draft.threadTitle, draft.text)
+    }
+
+    /**
      * Adds [quote] to the thread's draft (starting one), to the open writer if there is one. Returns the number of
      * quotes in the draft now, for "Quoted · 3 quotes in your reply".
      */
@@ -73,8 +81,14 @@ class DraftRepository @Inject constructor(private val dao: DraftDao, private val
         return AutoCloseable { writers.remove(threadId.value, onQuote) }
     }
 
+    /** A blank [threadTitle] (the thread's title not loaded yet) keeps the stored one. */
     private suspend fun write(threadId: ThreadId, threadTitle: String, text: String) {
-        if (text.isBlank()) dao.delete(threadId.value) else dao.upsert(DraftEntity(threadId.value, threadTitle, text, clock.millis()))
+        if (text.isBlank()) {
+            dao.delete(threadId.value)
+            return
+        }
+        val title = threadTitle.ifBlank { dao.get(threadId.value)?.threadTitle.orEmpty() }
+        dao.upsert(DraftEntity(threadId.value, title, text, clock.millis()))
     }
 
     private fun DraftEntity.toDraft() = Draft(ThreadId(threadId), threadTitle, text, Instant.ofEpochMilli(updatedAt))
