@@ -697,9 +697,15 @@ class WatchedNotifierTest {
         visits.onForeground()
         notifier.keepInSync(appScope)
         settings.update { it.copy(notifyPosts = Choice.OFF) }
-        withTimeout(5_000) {
-            while (NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(assertNotNull(thread("9yvx1663"))) != null) delay(50)
+        // The sync runs on appScope and re-posts one thread after another, then the group summary. Wait for all of it
+        // (tolerating a moment with a notification missing): waiting on the first thread alone let the asserts below race
+        // the rest of the sync on a slow CI machine.
+        fun settled(): Boolean {
+            val shown = listOf("9yvx1663", "9q684xp3").map { thread(it) }
+            return shown.all { it != null && NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) == null } &&
+                groupSummary()?.let { lines(it) } == listOf("Bike Riding (2)", "Electric Vehicles (2)")
         }
+        withTimeout(10_000) { while (!settled()) delay(50) }
         val bike = assertNotNull(thread("9yvx1663"))
         assertEquals("2 unread posts", bike.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString())
         assertFalse(alerts(bike))
