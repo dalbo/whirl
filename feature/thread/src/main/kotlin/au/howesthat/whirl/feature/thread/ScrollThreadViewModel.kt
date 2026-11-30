@@ -68,6 +68,8 @@ data class ScrollUiState(
     val filtered: Filtered? = null,
 ) {
     val posts: List<UiPost> get() = window.flatMap { it.posts }
+    /** The posts on screen: the filter's matches while filtered, else the window's. */
+    val shown: List<UiPost> get() = filtered?.posts ?: posts
     val canLoadEarlier: Boolean get() = (window.firstOrNull()?.index ?: 0) > 0
     val canLoadLater: Boolean get() = thread != null && (window.lastOrNull()?.index ?: Int.MAX_VALUE) < thread.pages.lastIndex
     /** The window ends at the thread's newest post. */
@@ -367,20 +369,25 @@ class ScrollThreadViewModel @AssistedInject constructor(
         }
     }
 
-    // Find, over the loaded window.
+    // Find, over the posts on screen: the loaded window, or a filter's matches (which can reach earlier pages).
     val findQuery: StateFlow<String?> = savedState.getStateFlow(FIND_KEY, null)
 
     fun setFindQuery(query: String?) {
         savedState[FIND_KEY] = query
     }
 
-    /** Matching posts in the window, by reply id in order; null with no query. */
+    /** Matching posts on screen, by reply id in order; null with no query. */
     val findMatches: StateFlow<ScrollFindMatches?> = combine(_state, findQuery) { s, query ->
         val words = TextQuery(query)
-        if (words.isBlank) null else ScrollFindMatches(words, s.posts.filter { matchesFind(it, words) }.map { it.post.replyId })
+        if (words.isBlank) null else ScrollFindMatches(words, s.shown.filter { matchesFind(it, words) }.map { it.post.replyId })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /**
+     * Scrolls to a find match. One no longer on screen (the matches lag the window by a moment) is ignored: its request
+     * would never be handled, and would fire on a later change to the rows.
+     */
     fun showMatch(replyId: Long) {
+        if (_state.value.shown.none { it.post.replyId == replyId }) return
         _scrollTo.value = ScrollRequest(replyId = replyId)
     }
 

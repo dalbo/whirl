@@ -20,6 +20,8 @@ import au.howesthat.whirl.core.data.WatchedRepository
 import au.howesthat.whirl.core.data.WatchedStore
 import au.howesthat.whirl.core.database.RoomTransactor
 import au.howesthat.whirl.core.database.WhirlDatabase
+import au.howesthat.whirl.core.model.TextQuery
+import au.howesthat.whirl.core.model.searchText
 import au.howesthat.whirl.core.network.RetryPolicy
 import au.howesthat.whirl.core.network.WhirlpoolApi
 import au.howesthat.whirl.core.network.WhirlpoolHttp
@@ -213,6 +215,35 @@ class ScrollThreadViewModelTest {
         vm.clearFilter()
         assertEquals(null, vm.state.value.filtered)
         assertEquals(ScrollRequest(number = filtered.posts.last().post.number), vm.scrollTo.value, "back at the post, among all the others")
+    }
+
+    @Test
+    fun `find while filtered matches only the posts the filter shows, and never steps to a hidden one`() = runTest {
+        enqueue("thread_97r5wzn3_last.html")
+        enqueue("archive_97r5wzn3_last.html")
+        val vm = viewModel(ThreadRoute("97r5wzn3", -1))
+        val opened = await { vm.state.first { it.window.isNotEmpty() } }
+        await { vm.scrollTo.filterNotNull().first() }
+        val poster = opened.posts.first().post.author
+        vm.filterTo(ReaderFilter.User(poster.id, poster.name))
+        val filtered = await { vm.state.first { it.filtered?.posts?.isNotEmpty() == true } }.filtered!!
+        // A word in both a post the filter shows and one it hides.
+        val hiddenPosts = opened.posts.filter { it.post.author.id != poster.id }
+        val word = filtered.posts.flatMap { it.body.searchText().split(Regex("\\W+")) }.filter { it.length > 3 }
+            .first { w -> hiddenPosts.any { matchesFind(it, TextQuery(w)) } }
+        val hidden = hiddenPosts.first { matchesFind(it, TextQuery(word)) }.post.replyId
+
+        vm.setFindQuery(word)
+        val matches = await { vm.findMatches.filterNotNull().first() }
+        val shown = filtered.posts.map { it.post.replyId }
+        assertEquals(shown.filter { id -> matchesFind(filtered.posts.first { it.post.replyId == id }, TextQuery(word)) }, matches.replyIds)
+        assertTrue(hidden !in matches.replyIds)
+
+        vm.scrollHandled()
+        vm.showMatch(hidden)
+        assertEquals(null, vm.scrollTo.value, "a post not on screen is never asked for: the request would never be handled")
+        vm.showMatch(matches.replyIds.first())
+        assertEquals(ScrollRequest(replyId = matches.replyIds.first()), vm.scrollTo.value)
     }
 
     @Test
