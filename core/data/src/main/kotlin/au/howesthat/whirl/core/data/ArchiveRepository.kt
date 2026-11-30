@@ -139,6 +139,7 @@ class ArchiveRepository internal constructor(
                 }
             }.let { if (target in rangeOf(it)) it else fetchVia(id, target, start = it) }
             val thread = cachedThread(id)!!
+            cached?.let { staleEnd(id, it, thread) }
             return Opened(thread, thread.pages[page.pageInPart - 1].path, number, offline = false, tail.moderatorNoteHtml)
         } catch (e: WhirlpoolError.Network) {
             cached ?: throw e
@@ -159,6 +160,19 @@ class ArchiveRepository internal constructor(
         if (newest > thread.pages.size * ArchivePage.POSTS_PER_PAGE) return false
         val first = tailPosts.minOfOrNull { it.number } ?: return false
         return first <= stored.last + 1
+    }
+
+    /**
+     * After a fetch that grew the list ([before] to [after]): the page that was last ends at its last post as it was
+     * then, though it now runs on to its full 800, so it is no longer whole. Marked partial, without its index rows,
+     * so reading or filtering it fetches it again rather than missing those posts.
+     */
+    private suspend fun staleEnd(id: ThreadId, before: ArchiveThread, after: ArchiveThread) {
+        val path = before.pages.lastOrNull()?.path ?: return
+        val i = after.indexOf(path)
+        if (i < 0 || i == after.pages.lastIndex) return
+        val page = dao.page(id.value, path) ?: return
+        if (page.last < (i + 1) * ArchivePage.POSTS_PER_PAGE) dao.markPartial(id.value, path)
     }
 
     /** Adds [tailPosts] newer than [stored]'s last post to it, their times made absolute as the archive writes them. */

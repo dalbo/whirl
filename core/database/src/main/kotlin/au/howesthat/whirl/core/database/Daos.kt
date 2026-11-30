@@ -425,6 +425,16 @@ interface ArchiveDao {
     )
     suspend fun evict(keep: Int, openThreadId: String)
 
+    @Query("UPDATE archive_pages SET complete = 0 WHERE thread_id = :threadId AND path = :path")
+    suspend fun setIncomplete(threadId: String, path: String)
+
+    /** A page known to be missing posts: no longer whole, and out of the index, so it is fetched when next needed. */
+    @Transaction
+    suspend fun markPartial(threadId: String, path: String) {
+        setIncomplete(threadId, path)
+        deleteIndex(threadId, path)
+    }
+
     /** Marks the thread opened [at] now, so [forgetBefore] keeps it ([ArchiveThreadEntity.fetchedAt]). */
     @Query("UPDATE archive_threads SET fetched_at = :at WHERE thread_id = :threadId")
     suspend fun touchThread(threadId: String, at: Long)

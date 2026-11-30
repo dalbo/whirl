@@ -2,6 +2,9 @@ package au.howesthat.whirl.core.data
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import au.howesthat.whirl.core.database.ArchiveIndexEntity
+import au.howesthat.whirl.core.database.ArchivePageEntity
+import au.howesthat.whirl.core.database.ArchivePostEntity
 import au.howesthat.whirl.core.database.WhirlDatabase
 import au.howesthat.whirl.core.model.PostRole
 import au.howesthat.whirl.core.model.ThreadId
@@ -314,6 +317,39 @@ class ArchiveRepositoryTest {
         assertEquals("/archive/97r5wzn3-58", opened.path)
         assertNull(repo.thread(leaptel), "not opened for 120 days")
         assertEquals(emptySet(), repo.indexedPaths(leaptel))
+    }
+
+    @Test
+    fun `new posts past the cached last page leave that page to be fetched again`() = runTest {
+        enqueue("thread_97r5wzn3_last.html")
+        enqueue("archive_97r5wzn3_last.html")
+        repo.open(rtx)
+        requests()
+        // As if cached before page 58 existed: the list ends at page 57, read when its last post was 45500.
+        val dao = db.archiveDao()
+        val p57 = "/archive/97r5wzn3-57"
+        val t = dao.thread(rtx.value)!!
+        dao.putThread(t.copy(pages = t.pages.lines().dropLast(1).joinToString("\n")))
+        dao.store(
+            dao.thread(rtx.value)!!, ArchivePageEntity(rtx.value, p57, 44801, 45500, 0, 0),
+            listOf(ArchivePostEntity(rtx.value, p57, 1, 44801, 1, "a", null, null, null, null, null, null, false, false, null, "<p>a</p>", null)),
+            listOf(ArchiveIndexEntity(rtx.value, 1, p57, 44801, 1, "a", null, null, false)),
+            keep = 12,
+        )
+        db.openHelper.writableDatabase.execSQL("DELETE FROM archive_pages WHERE path = '/archive/97r5wzn3-58'")
+        assertEquals(1, repo.posts(rtx, p57).size)
+
+        // The thread now ends at 45797, on page 58: fetched, and page 57 (44801 to 45600) lacks 45501 onwards.
+        clock.now = clock.now.plusSeconds(20)
+        enqueue("thread_97r5wzn3_last.html")
+        enqueue("archive_97r5wzn3_last.html")
+        val opened = repo.open(rtx, force = true)
+        assertEquals(listOf("/thread/97r5wzn3?p=-1", "/archive/97r5wzn3-58"), requests())
+        assertEquals("/archive/97r5wzn3-58", opened.path)
+        assertEquals(58, opened.thread.pages.size)
+        assertEquals(emptyList(), repo.posts(rtx, p57), "not whole any more: the reader fetches it")
+        assertFalse(p57 in repo.indexedPaths(rtx), "filters fetch it too")
+        assertNull(repo.openCached(rtx, 45550))
     }
 
     @Test
