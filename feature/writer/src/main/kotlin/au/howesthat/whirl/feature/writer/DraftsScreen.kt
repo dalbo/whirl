@@ -64,9 +64,9 @@ class DraftsViewModel @Inject constructor(private val drafts: DraftRepository) :
         viewModelScope.launch { drafts.delete(draft.threadId) }
     }
 
-    /** Undo of [delete]: the draft as it was. */
+    /** Undo of [delete]: the draft as it was, unless the writer beside the list has saved it again since. */
     fun restore(draft: Draft) {
-        viewModelScope.launch { drafts.save(draft.threadId, draft.threadTitle, draft.text) }
+        viewModelScope.launch { drafts.restore(draft) }
     }
 }
 

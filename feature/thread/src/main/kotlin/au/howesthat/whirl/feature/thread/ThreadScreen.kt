@@ -126,7 +126,7 @@ fun ThreadScreen(
     val key = "${if (scroll) "scroll" else "pages"}:$switches"
     // The reply draft outlives a switch between pages and scroll: keyed by the thread alone.
     val draft = hiltViewModel<ThreadDraftViewModel, ThreadDraftViewModel.Factory>(key = "draft:${route.threadId}") { it.create(route.threadId) }
-    val write = { nav.openWriter(route.threadId, draft.title) }
+    val write = { nav.openWriter(route.threadId, draft.titleForDraft()) }
     QuotedSnackbars(draft, snackbar, onOpen = write)
 
     // The top bars below are drawn inside the content and pad for the status bar themselves.
