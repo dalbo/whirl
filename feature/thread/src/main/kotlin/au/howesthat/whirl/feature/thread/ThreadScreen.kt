@@ -139,6 +139,8 @@ fun ThreadScreen(
                 val viewModel = hiltViewModel<ScrollThreadViewModel, ScrollThreadViewModel.Factory>(key = key) { it.create(opened) }
                 ThreadEvents(viewModel.navigation, nav, snackbar)
                 ScrollThread(viewModel, navIcon, nav.openWatched, onReadInPages = { top ->
+                    // The next switch makes a new view model: this one stays in the back stack entry until it is popped.
+                    viewModel.release()
                     switchedAt = top
                     switchedFilter = null
                     switches++

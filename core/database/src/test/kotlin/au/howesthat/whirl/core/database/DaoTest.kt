@@ -168,4 +168,23 @@ class DaoTest {
         queue.resetSending()
         assertEquals(PendingState.WAITING, queue.all().single().state)
     }
+
+    @Test
+    fun `eviction keeps the open thread's pages besides the most recent others`() = runTest {
+        val archive = db.archiveDao()
+        fun thread(id: String) = ArchiveThreadEntity(id, "Thread $id", null, null, null, "", fetchedAt = 1)
+        fun page(id: String, n: Int, at: Long) = ArchivePageEntity(id, "/archive/$id-$n", (n - 1) * 800 + 1, n * 800, at, at)
+        // Two pages of thread b, then four of a: a's are the most recently opened.
+        archive.store(thread("b"), page("b", 1, at = 1), emptyList(), emptyList(), keep = 10)
+        archive.store(thread("b"), page("b", 2, at = 2), emptyList(), emptyList(), keep = 10)
+        for (n in 1..4) archive.store(thread("a"), page("a", n, at = 10L + n), emptyList(), emptyList(), keep = 2)
+
+        assertEquals(4, archive.pages("a").size)
+        assertEquals(listOf("/archive/b-1", "/archive/b-2"), archive.pages("b").map { it.path }, "a's pages do not count toward b's")
+
+        archive.store(thread("c"), page("c", 1, at = 20), emptyList(), emptyList(), keep = 2)
+        assertEquals(listOf("/archive/a-3", "/archive/a-4"), archive.pages("a").map { it.path })
+        assertEquals(emptyList(), archive.pages("b"))
+        assertEquals(1, archive.pages("c").size)
+    }
 }

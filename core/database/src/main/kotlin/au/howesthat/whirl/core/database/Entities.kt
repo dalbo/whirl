@@ -206,6 +206,7 @@ data class ArchiveThreadEntity(
     @ColumnInfo(name = "forum_title") val forumTitle: String?,
     @ColumnInfo(name = "group_id") val groupId: Int?,
     val pages: String,
+    /** When the list was last fetched or the thread last opened in the reader: what forgetting goes by. */
     @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
     /** The Sydney day ([java.time.LocalDate.toEpochDay]) [searchedToday] counts for. */
     @ColumnInfo(name = "searched_day") val searchedDay: Long = 0,
