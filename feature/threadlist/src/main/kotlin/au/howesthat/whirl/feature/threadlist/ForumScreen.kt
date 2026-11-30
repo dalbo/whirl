@@ -291,7 +291,7 @@ fun ForumScreen(
                     emptyText = stringResource(R.string.empty_forum),
                     browserUrl = viewModel.browserUrl(),
                     findQuery = query,
-                    findNoneText = R.string.find_none_on_page,
+                    findNoneText = R.string.find_none_in_forum,
                 )
             }
         }
