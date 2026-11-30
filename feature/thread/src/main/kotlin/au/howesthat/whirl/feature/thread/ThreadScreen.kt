@@ -79,6 +79,7 @@ import au.howesthat.whirl.core.ui.rememberScrollThumb
 import au.howesthat.whirl.core.ui.scrollThumbDrag
 import androidx.compose.runtime.mutableIntStateOf
 import au.howesthat.whirl.core.ui.FindHighlight
+import au.howesthat.whirl.core.ui.FindStep
 import au.howesthat.whirl.core.ui.OnFindShortcut
 import au.howesthat.whirl.core.ui.style
 import au.howesthat.whirl.core.ui.errorMessage
@@ -234,6 +235,8 @@ private data class PageContext(
     val isWatched: Boolean,
     val find: FindMatches?,
     val currentMatch: Long?,
+    /** The find step that made [currentMatch] current: its post brings the match into view once. */
+    val findStep: FindStep?,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -262,6 +265,7 @@ private fun ThreadPager(
     val find by viewModel.findMatches.collectAsStateWithLifecycle()
     // Which match next/previous last went to; starts again on a new page or query.
     var findIndex by remember(find?.page, findQuery) { mutableIntStateOf(-1) }
+    var findStep by remember(find?.page, findQuery) { mutableStateOf<FindStep?>(null) }
     val matchIds = find?.replyIds.orEmpty()
     // The bar is handed a lambda that reads the current step: Compose keeps the first `::step` it is given (references
     // to one local function are equal), and that one held the matches and index from when find opened.
@@ -269,6 +273,7 @@ private fun ThreadPager(
         val f = find
         if (f != null && f.replyIds.isNotEmpty()) {
             findIndex = if (findIndex < 0) (if (by > 0) 0 else f.replyIds.lastIndex) else (findIndex + by).mod(f.replyIds.size)
+            findStep = FindStep()
             viewModel.showMatch(f.page, f.replyIds[findIndex])
         }
     }
@@ -336,7 +341,7 @@ private fun ThreadPager(
                 )
             },
         )
-        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, matchIds.getOrNull(findIndex))
+        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, matchIds.getOrNull(findIndex), findStep)
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 0) { index ->
             val current = index == pager.settledPage
             PageContent(
@@ -504,7 +509,7 @@ private fun PostList(
                         onReport = { browser(viewModel.reportPostUrl(post.post)) },
                         onOpenInBrowser = { browser(viewModel.postUrl(post.post, page)) },
                         highlight = find?.takeIf { it.page == page && post.post.replyId in it.replyIds }
-                            ?.let { FindHighlight(it.query, current = post.post.replyId == context.currentMatch) },
+                            ?.let { FindHighlight(it.query, current = post.post.replyId == context.currentMatch, step = context.findStep) },
                     )
                 }
             }

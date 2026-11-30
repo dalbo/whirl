@@ -252,8 +252,19 @@ internal fun wholeQuote(inlines: List<Inline>): QuoteKind? {
     }
 }
 
-/** Find on page in a post: [query]'s words marked, more strongly in the [current] match. */
-class FindHighlight(val query: TextQuery, val current: Boolean = false)
+/**
+ * Find on page in a post: [query]'s words marked, more strongly in the [current] match. [step] is the next or previous
+ * that made it current: its match is brought into view once, not again whenever the post is composed.
+ */
+class FindHighlight(val query: TextQuery, val current: Boolean = false, val step: FindStep? = null)
+
+/**
+ * One find step (next or previous), made afresh on each by the reader, which keeps it above the list. A post scrolled
+ * away and back is composed again, and without this would bring its match into view again under the reader's thumb.
+ */
+class FindStep {
+    internal var brought = false
+}
 
 @Composable
 fun FindHighlight.style(): SpanStyle = MaterialTheme.colorScheme.let {
