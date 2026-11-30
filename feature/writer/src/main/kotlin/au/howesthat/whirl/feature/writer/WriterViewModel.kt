@@ -74,6 +74,8 @@ class WriterViewModel @AssistedInject constructor(
     private var writer: AutoCloseable? = null
     /** The text last stored; written from viewModelScope and from the application scope. */
     @Volatile private var saved: String? = null
+    /** The stored text as this writer last read or wrote it (once the write is done), to tell another writer's save. */
+    @Volatile private var known: String? = null
 
     init {
         viewModelScope.launch {
@@ -81,21 +83,43 @@ class WriterViewModel @AssistedInject constructor(
             text.setTextAndPlaceCursorAtEnd(stored)
             text.undoState.clearHistory()
             saved = stored
-            writer = drafts.attachWriter(threadId) { quote ->
-                withContext(Dispatchers.Main.immediate) {
-                    val added = DraftRepository.append(text.text.toString(), quote)
-                    text.edit {
-                        replace(0, length, added)
-                        placeCursorAtEnd()
-                    }
-                    added
-                }
-            }
+            known = stored
+            writer = drafts.attachWriter(threadId, ::takeQuote)
             // Collecting before the field opens, and with no drop(1): the first value is the stored text, which save()
             // skips as unchanged. Dropping it instead lost an edit made before the collector's first read (a quote
             // arriving through attachWriter), which then waited for onCleared to be saved.
             launch { snapshotFlow { text.text.toString() }.debounce(SAVE_DELAY_MS).collect(::save) }
             _loaded.value = true
+        }
+    }
+
+    private suspend fun takeQuote(quote: String): String = withContext(Dispatchers.Main.immediate) {
+        val added = DraftRepository.append(text.text.toString(), quote)
+        text.edit {
+            replace(0, length, added)
+            placeCursorAtEnd()
+        }
+        added
+    }
+
+    /**
+     * The writer is on screen again. Each drawer stack keeps its own screens, so a second writer for this thread can
+     * have been opened (and closed) in another stack since: it took over the thread's quotes, and saved text this one
+     * does not have. Take the quotes back, and show the stored draft when it changed and nothing here is unsaved.
+     */
+    fun onShown() {
+        if (!_loaded.value) return // the first load attaches and reads the draft
+        viewModelScope.launch {
+            writer?.close()
+            val stored = drafts.get(threadId)?.text.orEmpty()
+            val current = text.text.toString()
+            if (current == saved && stored != known && stored != current) {
+                text.setTextAndPlaceCursorAtEnd(stored)
+                text.undoState.clearHistory()
+                saved = stored
+            }
+            known = stored
+            writer = drafts.attachWriter(threadId, ::takeQuote)
         }
     }
 
@@ -120,13 +144,14 @@ class WriterViewModel @AssistedInject constructor(
     fun deleteDraft() {
         text.clearText()
         saved = ""
-        appScope.launch { withContext(NonCancellable) { drafts.delete(threadId) } }
+        appScope.launch { withContext(NonCancellable) { drafts.delete(threadId) }; known = "" }
     }
 
     private suspend fun save(current: String) {
         if (current == saved) return
         saved = current
         drafts.save(threadId, route.threadTitle, current)
+        known = current
     }
 
     override fun onCleared() {

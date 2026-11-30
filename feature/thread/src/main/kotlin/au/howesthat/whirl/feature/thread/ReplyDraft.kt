@@ -50,10 +50,12 @@ class ThreadDraftViewModel @AssistedInject constructor(
     /** After each Quote: how many quotes the draft now holds. */
     val quotes = quoted.receiveAsFlow()
 
+    /** The title for the draft and the writer: the reader's, or the draft's own while the thread has not loaded. */
+    fun titleForDraft(): String = title.ifBlank { draft.value?.threadTitle.orEmpty() }
+
     fun quote(post: UiPost) {
         viewModelScope.launch {
-            val name = title.ifBlank { draft.value?.threadTitle.orEmpty() }
-            quoted.send(drafts.appendQuote(id, name, Quote.of(post.post.replyId, post.post.author.name, post.body)))
+            quoted.send(drafts.appendQuote(id, titleForDraft(), Quote.of(post.post.replyId, post.post.author.name, post.body)))
         }
     }
 }

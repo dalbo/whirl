@@ -73,4 +73,16 @@ class ThreadDraftViewModelTest {
         assertEquals("NBN", draft.threadTitle)
         assertEquals("@10 Alice writes...\n\n[\"First point\"]\n\n@11 Bob writes...\n\n[\"Second point\"]", draft.text)
     }
+
+    @Test
+    fun `before the thread's title loads, the writer gets the draft's title`() = runBlocking {
+        // Review 2026-11-30, 27: Write a reply or the Draft chip before the title loaded opened the writer with "".
+        drafts.save(ThreadId("3pxj858k"), "NBN", "mine")
+        val vm = ViewModelProvider.create(store, viewModelFactory { initializer { ThreadDraftViewModel("3pxj858k", drafts) } })[ThreadDraftViewModel::class.java]
+        // The Draft chip subscribes to the draft as soon as the thread shows.
+        withContext(Dispatchers.Default) { withTimeout(5_000) { vm.draft.first { it != null } } }
+        assertEquals("NBN", vm.titleForDraft())
+        vm.title = "NBN (renamed)"
+        assertEquals("NBN (renamed)", vm.titleForDraft())
+    }
 }

@@ -48,6 +48,8 @@ internal object Inline {
     private val WIKI = Regex("""\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]""")
     private val TAG = Regex("<[^>]*>")
     private val DASH = Regex("""(?<=[ \t])--?(?=[ \t])""")
+    private val OPENING_LINK = Regex("<a [^>]*>")
+    private val PRIVATE_USE = '\uE000'..'\uF8FF'
     private val ENTITY = Regex("""&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});""")
 
     fun toHtml(paragraph: String): String {
@@ -70,10 +72,23 @@ internal object Inline {
             val href = m.groupValues[1].ifEmpty { m.groupValues[2] }.trim()
             Links.anchor(href, m.groupValues[3]) ?: m.value
         }
-        for (code in CODES) s = code.regex.replace(s) { code.render(it.groupValues[1]) }
+        s = codes(s)
         s = textOutsideTags(s)
         s = s.replace("[.", "[").replace(".]", "]")
         return s.replace("@", "&#064;")
+    }
+
+    /**
+     * The codes, with each link's opening tag set aside while they run, so a code opened inside an address
+     * (`href="https://x.com/a[_b"`) stays text there and puts no tag inside the attribute. A code can still span a link.
+     */
+    private fun codes(html: String): String {
+        // A character the text does not hold marks each set-aside tag; its number between two of them.
+        val mark = PRIVATE_USE.first { it !in html }
+        val opened = mutableListOf<String>()
+        var s = OPENING_LINK.replace(html) { m -> opened += m.value; "$mark${opened.lastIndex}$mark" }
+        for (code in CODES) s = code.regex.replace(s) { code.render(it.groupValues[1]) }
+        return Regex("$mark(\\d+)$mark").replace(s) { opened[it.groupValues[1].toInt()] }
     }
 
     /** Links typed as text (not inside a link already) and spaced dashes, in the text between tags. */
