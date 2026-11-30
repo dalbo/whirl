@@ -82,6 +82,10 @@ minimum interval and a busy watched list, that could be 20 page loads an hour fo
   site stops the step for this check (`WhirlpoolError`), and the next check tries again.
 
 ## Martin's report first
+**Done another way (2026-11-30):** while the app is in the foreground, a check posts silently and a sync only takes
+away (a summary whose list would change goes; a read thread's own notification goes), never re-posts. Whatever the
+cause on his phone, opening Watched can no longer post. The rest of this section is the original note.
+
 Martin (Whirl thread, reply 76937234) sees a notification when he opens Watched after reading a thread. This plan
 rewrites the same rendering code, so step 1 is to understand it (his phone, style and Check history; a reproduction
 here with a showing notification and a read in the app), and fix it if it is ours: likely `setSilent`'s group trick on

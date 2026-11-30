@@ -37,6 +37,7 @@ class WhirlApplication : Application(), Configuration.Provider {
         appScope.launch { watchQueue.resume() }
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = appVisits.onForeground()
+            override fun onStop(owner: LifecycleOwner) = appVisits.onBackground()
         })
     }
 }

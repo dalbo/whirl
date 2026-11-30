@@ -5,9 +5,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import au.howesthat.whirl.core.data.AppVisits
 import au.howesthat.whirl.core.data.LibraryRepository
 import au.howesthat.whirl.core.data.NotifyStyle
 import au.howesthat.whirl.core.data.Settings
@@ -45,6 +47,10 @@ import javax.inject.Singleton
  *
  * Between checks, [sync] keeps whatever is showing in step with the watched list in the app (read, marked read or
  * unwatched there), without alerting and without bringing back a dismissed notification.
+ *
+ * While the app is in the foreground ([AppVisits.inForeground]) it never posts over what you are doing: a check's
+ * new replies are posted silently, and [sync] only takes away (a thread read in the app), never re-posts. A re-post,
+ * even a silent one, showed as a new notification on some phones (Martin's report, Whirl thread reply 76937234).
  */
 @Singleton
 class WatchedNotifier @Inject constructor(
@@ -54,6 +60,7 @@ class WatchedNotifier @Inject constructor(
     private val queue: WatchQueue,
     private val notified: NotifiedDao,
     private val library: LibraryRepository,
+    private val visits: AppVisits,
 ) {
     private val manager = NotificationManagerCompat.from(context)
 
@@ -73,7 +80,8 @@ class WatchedNotifier @Inject constructor(
         val before = notified.all().associate { it.threadId to it.lastDate }
         val unread = watched.fetchUnread()
         val plan = planAlert(unread, before, me, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
-        posting.withLock { render(plan.threads, plan.newIds, s) }
+        // In the app the list is in front of you: new replies are posted without sound, vibration or a pop-up.
+        posting.withLock { render(plan.threads, plan.newIds, s, alert = !visits.inForeground) }
         // Muted threads are recorded too, so one unmuted later alerts only for a reply newer than this.
         val seen = notifiable(unread, me, s.ignoreOwnRepliesWatched)
         notified.put(seen.map { NotifiedEntity(it.id.value, it.lastDate.toInstant().toEpochMilli()) })
@@ -86,7 +94,42 @@ class WatchedNotifier @Inject constructor(
         val s = settings.settings.first()
         if (!s.watchedNotify || !canNotify()) return
         val threads = notifiable(unread, settings.account.first()?.userId, s.ignoreOwnRepliesWatched, library.mutedThreads.first())
-        posting.withLock { render(threads, newIds = emptySet(), s) }
+        posting.withLock {
+            val restyled = showingInOtherStyle(s.notifyStyle)
+            // A style change is made in Settings, so in the foreground too it carries what is showing over.
+            if (visits.inForeground && !restyled) removeRead(threads, s) else render(threads, newIds = emptySet(), s)
+        }
+    }
+
+    /**
+     * [sync] in the foreground: takes away what [threads] no longer has, and never posts. The summary cannot change
+     * without a re-post, so when its list would change it goes: you are in the app, where the list is.
+     */
+    private fun removeRead(threads: List<WatchedThread>, s: Settings) {
+        val now = threads.associate { it.id.value to it.unreadCount }
+        if (now.isEmpty()) return cancel()
+        val active = context.getSystemService(NotificationManager::class.java).activeNotifications
+        when (s.notifyStyle) {
+            NotifyStyle.SUMMARY -> {
+                val summary = active.firstOrNull { it.id == NOTIFICATION_ID && it.tag == null } ?: return
+                if (summary.notification.extras.shownThreads() != now) manager.cancel(NOTIFICATION_ID)
+            }
+            NotifyStyle.PER_THREAD -> {
+                val showing = active.filter { it.id == THREAD_NOTIFICATION_ID }.mapNotNull { it.tag }
+                val gone = showing.filter { it !in now }
+                gone.forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
+                if (gone.size == showing.size) manager.cancel(GROUP_SUMMARY_ID)
+            }
+        }
+    }
+
+    /** Something is showing in the other style: the style was just changed (in Settings), so carry it over. */
+    private fun showingInOtherStyle(style: NotifyStyle): Boolean {
+        val active = context.getSystemService(NotificationManager::class.java).activeNotifications
+        return when (style) {
+            NotifyStyle.SUMMARY -> active.any { it.id == THREAD_NOTIFICATION_ID }
+            NotifyStyle.PER_THREAD -> active.any { it.id == NOTIFICATION_ID && it.tag == null }
+        }
     }
 
     /** Runs [sync] whenever the app's Unread list or the notification settings change. Called once at startup. */
@@ -148,7 +191,7 @@ class WatchedNotifier @Inject constructor(
      * Shows [threads]: the ones in [newIds] with an alert, the rest only where something is already showing for them.
      * Switching style carries what was showing over to the new style.
      */
-    private fun render(threads: List<WatchedThread>, newIds: Set<ThreadId>, s: Settings) {
+    private fun render(threads: List<WatchedThread>, newIds: Set<ThreadId>, s: Settings, alert: Boolean = true) {
         if (threads.isEmpty()) return cancel()
         val active = context.getSystemService(NotificationManager::class.java).activeNotifications
         val summaryShowing = active.any { it.id == NOTIFICATION_ID && it.tag == null }
@@ -160,7 +203,7 @@ class WatchedNotifier @Inject constructor(
                 manager.cancel(GROUP_SUMMARY_ID)
                 threadsShowing.forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
                 when {
-                    newIds.isNotEmpty() -> showSummary(threads, alert = true, s.notifyKeepUntilRead)
+                    newIds.isNotEmpty() -> showSummary(threads, alert = alert, s.notifyKeepUntilRead)
                     showing -> showSummary(threads, alert = false, s.notifyKeepUntilRead)
                 }
             }
@@ -169,9 +212,9 @@ class WatchedNotifier @Inject constructor(
                 if (summaryShowing) manager.cancel(NOTIFICATION_ID)
                 val ids = threads.map { it.id.value }.toSet()
                 (threadsShowing - ids).forEach { manager.cancel(it, THREAD_NOTIFICATION_ID) }
-                val shown = threads.filter { it.id in newIds || summaryShowing || it.id.value in threadsShowing }
-                shown.forEach { showThread(it, alert = it.id in newIds) }
-                if (shown.isEmpty()) manager.cancel(GROUP_SUMMARY_ID) else showGroupSummary(shown)
+                val toShow = threads.filter { it.id in newIds || summaryShowing || it.id.value in threadsShowing }
+                toShow.forEach { showThread(it, alert = alert && it.id in newIds) }
+                if (toShow.isEmpty()) manager.cancel(GROUP_SUMMARY_ID) else showGroupSummary(toShow)
             }
         }
     }
@@ -220,6 +263,7 @@ class WatchedNotifier @Inject constructor(
     private fun showSummary(threads: List<WatchedThread>, alert: Boolean, keepUntilRead: Boolean) {
         val notification = builder(alert)
             .listing(threads)
+            .addExtras(Bundle().apply { putStringArray(EXTRA_SHOWN, threads.map { "${it.id.value}:${it.unreadCount}" }.toTypedArray()) })
             .setAutoCancel(!keepUntilRead)
             .setContentIntent(openWatched())
             .actions(threads.map { it.id }, key = "")
@@ -310,5 +354,12 @@ class WatchedNotifier @Inject constructor(
         const val EXTRA_UNREAD_COUNT = "au.howesthat.whirl.UNREAD_COUNT"
 
         private const val MAX_LINES = 6
+
+        /** On the summary: the threads it lists, as "id:unread", so a sync in the foreground can tell if it changed. */
+        private const val EXTRA_SHOWN = "au.howesthat.whirl.SHOWN_THREADS"
+
+        private fun Bundle.shownThreads(): Map<String, Int> = getStringArray(EXTRA_SHOWN).orEmpty().associate { entry ->
+            entry.substringBeforeLast(':') to (entry.substringAfterLast(':').toIntOrNull() ?: -1)
+        }
     }
 }

@@ -57,6 +57,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import au.howesthat.whirl.core.data.WatchedStore
+import au.howesthat.whirl.core.data.AppVisits
 import au.howesthat.whirl.core.data.WatchQueue
 
 @RunWith(RobolectricTestRunner::class)
@@ -72,7 +73,8 @@ class WatchedNotifierTest {
     private val watched = WatchedRepository(api, store)
     private val library = LibraryRepository(context, db.forumDao())
     private val queue = WatchQueue(api, store, watched, WatchSendScheduler.None, Dispatchers.Default, appScope)
-    private val notifier = WatchedNotifier(context, settings, watched, queue, db.notifiedDao(), library)
+    private val visits = AppVisits()
+    private val notifier = WatchedNotifier(context, settings, watched, queue, db.notifiedDao(), library, visits)
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     @Before
@@ -400,7 +402,49 @@ class WatchedNotifierTest {
     }
 
     @Test
-    fun `changing the style carries a showing notification over`() = runTest {
+    fun `in the app, new replies are posted silently and a read never re-posts`() = runTest {
+        visits.onForeground()
+        enqueue(unreadTwo)
+        notifier.check()
+        val first = assertNotNull(shown())
+        assertFalse(alerts(first), "silent while the app is open")
+        assertEquals(2, lines(first).size)
+
+        // Nothing changed: left as it is, not posted again.
+        notifier.sync(cachedUnread())
+        assertTrue(first === shown(), "not re-posted")
+
+        // A thread read in the app: the summary goes rather than being re-posted with one line.
+        notifier.sync(cachedUnread().filter { it.id.value == "9q684xp3" })
+        assertNull(shown())
+
+        // Back in the background, a check alerts as usual for anything new.
+        visits.onBackground()
+        db.notifiedDao().keepOnly(emptyList())
+        enqueue(unreadTwo)
+        notifier.check()
+        assertTrue(alerts(assertNotNull(shown())))
+    }
+
+    @Test
+    fun `in the app, a thread read takes its own notification away and leaves the rest as they are`() = runTest {
+        settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD) }
+        enqueue(unreadTwo)
+        notifier.check()
+        val kept = assertNotNull(thread("9q684xp3"))
+        visits.onForeground()
+        notifier.sync(cachedUnread().filter { it.id.value == "9q684xp3" })
+        assertNull(thread("9yvx1663"))
+        assertTrue(kept === thread("9q684xp3"), "not re-posted")
+        assertNotNull(groupSummary())
+        notifier.sync(emptyList())
+        assertNull(thread("9q684xp3"))
+        assertNull(groupSummary())
+    }
+
+    @Test
+    fun `changing the style carries a showing notification over, in the app too`() = runTest {
+        visits.onForeground()
         enqueue(unreadTwo)
         notifier.check()
         settings.update { it.copy(notifyStyle = NotifyStyle.PER_THREAD) }
