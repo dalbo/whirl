@@ -57,7 +57,7 @@ class WriterViewModelTest {
         db.close()
     }
 
-    private fun viewModel(replyTo: Long? = null): WriterViewModel {
+    private fun viewModel(replyTo: Long? = null, store: ViewModelStore = this.store): WriterViewModel {
         val factory = viewModelFactory { initializer { WriterViewModel(WriterRoute(nbn.value, "NBN", replyTo), drafts, appScope, Dispatchers.Default) } }
         return ViewModelProvider.create(store, factory)[WriterViewModel::class.java]
     }
@@ -126,5 +126,45 @@ class WriterViewModelTest {
         vm.deleteDraft()
         until { drafts.get(nbn) == null }
         assertNull(drafts.get(nbn))
+    }
+
+    @Test
+    fun `a writer shown again after a second writer for the thread saved takes its text and the quotes`() = runBlocking {
+        // Review 2026-11-30, 4: one writer per drawer stack. A (Drafts) was left with old text after B (Recent) saved,
+        // and A's first keystroke saved over B's edits and the quotes stored while neither was attached.
+        drafts.save(nbn, "NBN", "T1")
+        val a = viewModel()
+        until { a.loaded.value }
+        val otherStack = ViewModelStore()
+        val b = viewModel(store = otherStack)
+        until { b.loaded.value }
+        b.text.setTextAndPlaceCursorAtEnd("T1 and more")
+        until { drafts.get(nbn)?.text == "T1 and more" }
+        otherStack.clear() // back from B
+        drafts.appendQuote(nbn, "NBN", "@1 A writes...")
+        assertEquals("T1", a.text.text.toString())
+
+        a.onShown() // Drafts chosen again
+        until { a.text.text.toString() == "T1 and more\n\n@1 A writes..." }
+        assertEquals(2, drafts.appendQuote(nbn, "NBN", "@2 B writes..."), "A takes the thread's quotes again")
+        assertEquals("T1 and more\n\n@1 A writes...\n\n@2 B writes...", a.text.text.toString())
+        until { drafts.get(nbn)?.text == "T1 and more\n\n@1 A writes...\n\n@2 B writes..." }
+    }
+
+    @Test
+    fun `shown again, a writer keeps what it has not saved yet, and its own saves are not news`() = runBlocking {
+        drafts.save(nbn, "NBN", "stored")
+        val vm = viewModel()
+        until { vm.loaded.value }
+        vm.text.setTextAndPlaceCursorAtEnd("typed")
+        until { drafts.get(nbn)?.text == "typed" }
+        vm.onShown()
+        assertEquals("typed", vm.text.text.toString())
+
+        vm.text.setTextAndPlaceCursorAtEnd("not saved yet")
+        drafts.save(nbn, "NBN", "from elsewhere")
+        vm.onShown()
+        assertEquals("not saved yet", vm.text.text.toString())
+        until { drafts.get(nbn)?.text == "not saved yet" }
     }
 }
