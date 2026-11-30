@@ -21,7 +21,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** What the user chose to keep: backed up with the settings, unlike the cache in Room. */
-private val Context.libraryStore: DataStore<Preferences> by preferencesDataStore(name = LIBRARY_STORE)
+private val Context.libraryStore: DataStore<Preferences> by preferencesDataStore(name = LIBRARY_STORE, corruptionHandler = emptyOnCorruption())
 
 const val LIBRARY_STORE = "library"
 

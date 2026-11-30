@@ -1,12 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Android 9 to 11. As xml/backup_rules.xml, plus the API key's file: in the cloud only end-to-end encrypted (a phone
-    with a screen lock), and in a phone-to-phone transfer, which sets only its own flag. A rule needs all its flags,
-    hence two. Android 12+ use data_extraction_rules.xml.
+    Android 9 to 11. As xml/backup_rules.xml, plus the files that can hold the API key: the account file, and the
+    settings file up to v1.10 (datastore/settings: the key is there after an update from v1.8 until the app first runs).
+    In the cloud only end-to-end encrypted (a phone with a screen lock), and in a phone-to-phone transfer, which sets
+    only its own flag. A rule needs all its flags, hence two each. A restore ignores the flags, so a backup taken by
+    v1.9 or v1.10 still brings back its settings. Android 12+ use data_extraction_rules.xml.
 -->
 <full-backup-content>
-    <include domain="file" path="datastore/settings.preferences_pb" />
+    <include domain="file" path="datastore/settings_v2.preferences_pb" />
     <include domain="file" path="datastore/library.preferences_pb" />
     <include domain="file" path="datastore/account.preferences_pb" requireFlags="clientSideEncryption" />
     <include domain="file" path="datastore/account.preferences_pb" requireFlags="deviceToDeviceTransfer" />
+    <include domain="file" path="datastore/settings.preferences_pb" requireFlags="clientSideEncryption" />
+    <include domain="file" path="datastore/settings.preferences_pb" requireFlags="deviceToDeviceTransfer" />
 </full-backup-content>
