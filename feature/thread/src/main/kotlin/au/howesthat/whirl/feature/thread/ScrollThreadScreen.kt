@@ -36,7 +36,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -57,6 +57,7 @@ import au.howesthat.whirl.core.model.PostBody
 import au.howesthat.whirl.core.model.WatchAction
 import au.howesthat.whirl.core.ui.ErrorState
 import au.howesthat.whirl.core.ui.FindHighlight
+import au.howesthat.whirl.core.ui.FindStep
 import au.howesthat.whirl.core.ui.NavIcon
 import au.howesthat.whirl.core.ui.NavIconButton
 import au.howesthat.whirl.core.ui.OnFindShortcut
@@ -145,8 +146,12 @@ internal fun ScrollThread(
     val find by viewModel.findMatches.collectAsStateWithLifecycle()
     val browser = rememberOpenInBrowser()
     val list = rememberLazyListState()
-    var findIndex by remember(findQuery) { mutableIntStateOf(-1) }
+    // The current match by reply id, not by position: Load earlier adds matches in front, and a load can drop a page.
+    var currentMatch by remember(findQuery) { mutableStateOf<Long?>(null) }
+    // The step that made it current; its post brings the match into view once.
+    var findStep by remember(findQuery) { mutableStateOf<FindStep?>(null) }
     val matchIds = find?.replyIds.orEmpty()
+    val findIndex = matchIds.indexOf(currentMatch)
     OnFindShortcut { if (findQuery == null) viewModel.setFindQuery("") }
 
     val rows = remember(state, firstUnread, isWatched, settings.watchedAutoMarkAsRead, findQuery) {
@@ -196,9 +201,10 @@ internal fun ScrollThread(
             // (references to one local function are equal), and that one held the matches and index from when find
             // opened, so next and previous did nothing.
             val step by rememberUpdatedState { by: Int ->
-                if (matchIds.isNotEmpty()) {
-                    findIndex = if (findIndex < 0) (if (by > 0) 0 else matchIds.lastIndex) else (findIndex + by).mod(matchIds.size)
-                    viewModel.showMatch(matchIds[findIndex])
+                stepMatch(matchIds, currentMatch, by)?.let {
+                    currentMatch = it
+                    findStep = FindStep()
+                    viewModel.showMatch(it)
                 }
             }
             ThreadFindBar(
@@ -303,7 +309,7 @@ internal fun ScrollThread(
                                             onReport = { browser(viewModel.reportPostUrl(post.post)) },
                                             onOpenInBrowser = { browser(viewModel.postUrl(post.post)) },
                                             highlight = find?.takeIf { post.post.replyId in it.replyIds }
-                                                ?.let { FindHighlight(it.query, current = post.post.replyId == matchIds.getOrNull(findIndex)) },
+                                                ?.let { FindHighlight(it.query, current = post.post.replyId == currentMatch, step = findStep) },
                                         )
                                     }
                                 }

@@ -79,6 +79,7 @@ import au.howesthat.whirl.core.ui.rememberScrollThumb
 import au.howesthat.whirl.core.ui.scrollThumbDrag
 import androidx.compose.runtime.mutableIntStateOf
 import au.howesthat.whirl.core.ui.FindHighlight
+import au.howesthat.whirl.core.ui.FindStep
 import au.howesthat.whirl.core.ui.OnFindShortcut
 import au.howesthat.whirl.core.ui.style
 import au.howesthat.whirl.core.ui.errorMessage
@@ -236,6 +237,8 @@ private data class PageContext(
     val isWatched: Boolean,
     val find: FindMatches?,
     val currentMatch: Long?,
+    /** The find step that made [currentMatch] current: its post brings the match into view once. */
+    val findStep: FindStep?,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -264,6 +267,7 @@ private fun ThreadPager(
     val find by viewModel.findMatches.collectAsStateWithLifecycle()
     // Which match next/previous last went to; starts again on a new page or query.
     var findIndex by remember(find?.page, findQuery) { mutableIntStateOf(-1) }
+    var findStep by remember(find?.page, findQuery) { mutableStateOf<FindStep?>(null) }
     val matchIds = find?.replyIds.orEmpty()
     // The bar is handed a lambda that reads the current step: Compose keeps the first `::step` it is given (references
     // to one local function are equal), and that one held the matches and index from when find opened.
@@ -271,6 +275,7 @@ private fun ThreadPager(
         val f = find
         if (f != null && f.replyIds.isNotEmpty()) {
             findIndex = if (findIndex < 0) (if (by > 0) 0 else f.replyIds.lastIndex) else (findIndex + by).mod(f.replyIds.size)
+            findStep = FindStep()
             viewModel.showMatch(f.page, f.replyIds[findIndex])
         }
     }
@@ -338,7 +343,7 @@ private fun ThreadPager(
                 )
             },
         )
-        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, matchIds.getOrNull(findIndex))
+        val context = PageContext(pageCount, settings, myUserId, firstUnread, isWatched, find, matchIds.getOrNull(findIndex), findStep)
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { it }, beyondViewportPageCount = 0) { index ->
             val current = index == pager.settledPage
             PageContent(
@@ -366,6 +371,15 @@ private fun ThreadPager(
             scope.launch { pager.scrollToPage(page - 1) }
         }
     }
+}
+
+/**
+ * The index among a page's [postCount] posts of list row [row]: the rows are [headerCount] header rows, then the posts
+ * with the "New posts" marker above post [markerAt] (-1: none). The marker row counts as the post below it.
+ */
+internal fun postAtRow(row: Int, headerCount: Int, markerAt: Int, postCount: Int): Int {
+    val i = row - headerCount
+    return (if (markerAt >= 0 && i > markerAt) i - 1 else i).coerceIn(0, (postCount - 1).coerceAtLeast(0))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -397,15 +411,15 @@ private fun PageContent(page: Int, viewModel: ThreadViewModel, context: PageCont
         list.interactionSource.interactions.collect { if (it is DragInteraction.Start) viewModel.userScrolled() }
     }
     // The post at the top of the page, for switching to the scroll reader.
-    LaunchedEffect(list, loaded) {
+    LaunchedEffect(list, loaded, headerCount, markerAt) {
         val posts = loaded?.posts ?: return@LaunchedEffect
         snapshotFlow { list.firstVisibleItemIndex }.collect { i ->
-            posts.getOrNull((i - headerCount).coerceIn(0, posts.lastIndex))?.let { viewModel.setTopPost(page, it.post.number) }
+            posts.getOrNull(postAtRow(i, headerCount, markerAt, posts.size))?.let { viewModel.setTopPost(page, it.post.number) }
         }
     }
 
     val thumb = rememberScrollThumb(list) { index ->
-        loaded?.posts?.getOrNull((index - headerCount).coerceAtLeast(0))?.let { "#${it.post.number}" }
+        loaded?.posts?.let { posts -> posts.getOrNull(postAtRow(index, headerCount, markerAt, posts.size)) }?.let { "#${it.post.number}" }
     }
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.fillMaxSize().scrollThumbDrag(thumb)) {
         when {
@@ -506,7 +520,7 @@ private fun PostList(
                         onReport = { browser(viewModel.reportPostUrl(post.post)) },
                         onOpenInBrowser = { browser(viewModel.postUrl(post.post, page)) },
                         highlight = find?.takeIf { it.page == page && post.post.replyId in it.replyIds }
-                            ?.let { FindHighlight(it.query, current = post.post.replyId == context.currentMatch) },
+                            ?.let { FindHighlight(it.query, current = post.post.replyId == context.currentMatch, step = context.findStep) },
                     )
                 }
             }

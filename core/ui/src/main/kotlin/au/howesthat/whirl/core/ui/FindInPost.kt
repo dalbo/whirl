@@ -48,7 +48,7 @@ internal val LocalMatchSpots = compositionLocalOf<MatchSpots?> { null }
 
 /**
  * [content] (a post's blocks) given the modifier for its root. With a current [highlight], once the texts are laid out
- * the first match is brought into view, with a third of the window below it.
+ * the first match is brought into view, with a third of the window below it: once per [FindHighlight.step].
  */
 @Composable
 internal fun BringMatchIntoView(highlight: FindHighlight?, style: SpanStyle?, content: @Composable (Modifier) -> Unit) {
@@ -57,11 +57,17 @@ internal fun BringMatchIntoView(highlight: FindHighlight?, style: SpanStyle?, co
     val requester = remember { BringIntoViewRequester() }
     // Room below the match, so it lands in the upper part of the screen rather than on the bottom edge.
     val room = LocalWindowInfo.current.containerSize.height / 3f
-    LaunchedEffect(spots) {
+    val step = highlight.step
+    // Keyed by the step too, so a step that stays on this post (a single match) brings the match into view again.
+    LaunchedEffect(spots, step) {
+        if (step?.brought == true) return@LaunchedEffect
         snapshotFlow { spots.spots.size }.first { it > 0 }
         // Every text of the post reports in the same layout pass; one frame later they all have.
         withFrameNanos { }
-        spots.topmost()?.let { requester.bringIntoView(it.copy(bottom = it.bottom + room)) }
+        val box = spots.topmost() ?: return@LaunchedEffect
+        // Once per step: marked before the bring, so a drag that cancels it isn't undone when the post comes back.
+        step?.brought = true
+        requester.bringIntoView(box.copy(bottom = box.bottom + room))
     }
     CompositionLocalProvider(LocalMatchSpots provides spots) {
         content(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { spots.root = it })

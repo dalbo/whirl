@@ -67,3 +67,13 @@ internal fun ThreadFindBar(
         },
     )
 }
+
+/**
+ * The match [by] steps to from [current] among [ids], wrapping round; from none, or from one no longer among them, the
+ * first (or, stepping back, the last). Null with no matches.
+ */
+internal fun stepMatch(ids: List<Long>, current: Long?, by: Int): Long? {
+    if (ids.isEmpty()) return null
+    val i = ids.indexOf(current)
+    return ids[if (i < 0) (if (by > 0) 0 else ids.lastIndex) else (i + by).mod(ids.size)]
+}
