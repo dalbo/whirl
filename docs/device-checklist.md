@@ -2,6 +2,35 @@
 
 Run on a real phone before tagging a release (PLAN.md §8). Debug builds install beside the release app as `au.howesthat.whirl.debug`. Note the build, the phone and its Android version, and the network (Wi-Fi or mobile data) with the result.
 
+## v1.11 (new posts in notifications, docs/plans/notification-posts.md; find; review fixes, docs/reviews/2026-11-30-since-v1.7.md)
+Pixel 9 Pro XL, Android 17, debug builds of main as the PRs merged (2026-11-30).
+- [x] Compose 1.13: Watched, Forums, News, Drafts, the find bar and the page picker against screenshots of the old
+  build. Rows within a dp or two; the find bar identical once it had its pill back; the page picker goes to page 25.
+- [x] Find on page, both readers: "Last line" steps #17 → #34 → #37 with "Post 1 of 4"…; "three deep" (bottom half of
+  #37) lands mid-screen. With the keyboard up the bar stays on screen and Next steps.
+- [x] The poster's name: taps above and below it open the profile; further along the line under it, nothing.
+- [x] Show new posts on, one per thread: a new reply arrived as a conversation (MessagingStyle) with the poster's name.
+- [x] No re-post while the app is open or on a cold start; Show new posts turned off drops the posts; "+N earlier
+  posts" in the sub text; the New posts marker; the archive filled from thread pages (GTA VI #6236–#6310).
+- [ ] Lock screen, with the debug app's notifications set to hide sensitive content: the thread and its count only.
+- [ ] Tap a notification with posts in flight mode: the thread opens from the cache.
+- [x] Settings moved to `settings_v2`: `adb shell bmgr backupnow au.howesthat.whirl.debug`, uninstall, install (Auto
+  Backup restores): theme, favourites, mutes and the key come back, and no setup screen. Then the same over a v1.10.3
+  build, installed first and set up, to check the move from the old file.
+  2026-12-01, Google's transport, the release PR's build: the four DataStore files came back byte for byte (sha256,
+  key never printed) before the first start, and the first start left them as they were; Forums in Dark with both
+  favourites, signed in as whirl-app, Watched loading. Then v1.10.3 (built from its tag) installed fresh with its
+  data cleared, set up on the test account (Light, Laptops starred, checks every 30 minutes), and v1.11.0 installed
+  over it: `settings_v2` held `theme`, `notify_interval`, `watched_notify` and `moved_from_legacy_settings`, the old
+  `settings.preferences_pb` was 0 bytes, the key stayed in the account file; the screen was Light, Laptops starred,
+  30 min chosen. Backed up and restored from there: byte for byte again, then "Allow notifications?" (Android does
+  not restore the permission), as v1.9.
+- [ ] Upgrade over v1.10.3 (built from its tag) with a notification showing: it is posted again once, silently, and
+  never after.
+- [ ] The scroll reader's "N newer posts are not in the archive yet" row, on a thread whose archive is more than 4
+  pages behind (unit-tested only).
+- [ ] TalkBack on the find bar (no "suggestions available") and on a conversation notification.
+
 ## v1.10 (post writer, docs/plans/post-writer.md; export and import, docs/plans/settings-backup.md Part 2)
 Pixel 9 Pro XL, Android 17, Wi-Fi, debug builds of the PRs as they merged (2026-11-19 and 2026-11-20).
 - [x] Upgrade straight from v1.8 (skipping v1.9): two favourite forums starred in v1.8 are still starred, and the

@@ -13,7 +13,7 @@ Whirl is unofficial: it is not made by or endorsed by Whirlpool. You sign in wit
 
 <b>Keep up</b>
 • Watch, unwatch and mark threads read, with Undo
-• Notifications for new replies in watched threads, checked at the interval you choose, with Mark read and Unwatch buttons
+• Notifications for new replies in watched threads, checked at the interval you choose, with Mark read and Unwatch buttons, and if you like the new posts themselves
 
 <b>Write</b>
 • Write replies in Whirl: quote posts, format with a toolbar and preview them as Whirlpool shows them, then copy them into Whirlpool's reply page

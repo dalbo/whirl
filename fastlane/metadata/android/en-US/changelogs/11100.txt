@@ -1,0 +1,7 @@
+Whirl 1.11
+- New, off unless you turn it on: show new posts in watched-thread notifications, like a chat
+- Notifications stay quiet while Whirl is open
+- Find on page: Next and Previous work in the one-scroll reader, and find brings the match itself into view
+- The one-scroll reader shows posts the archive hasn't caught up with
+- Easier to tap the poster's name
+- Fixes from a full code review
