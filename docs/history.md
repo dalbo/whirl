@@ -121,6 +121,44 @@ Open ideas, roughly by value:
 ## Next: v1.7 tidy-up, then v1.8 archive reader (agreed 2026-11-05)
 **`docs/plans/v1.7.md`** is the plan: no new features in v1.7 (fixes from the 2026-11-05 review, dead code including the in-app post filter, build/CI, a shorter HANDOFF); the archive reader with search within a thread and posts by a user is v1.8 (§8 there).
 
+## v1.11.0
+- **Compose 1.13** (#185): BOM 2026.11.01, AGP 9.5.2, `compileSdk` 37.1 (`Sdk.COMPILE_MINOR`). The find bar's field is a
+  `TextField` in the search pill's shape and colours (the new `SearchBarDefaults.InputField` needs a `SearchBarState`
+  and tells TalkBack "suggestions available"); the page picker uses `SliderState`; `ListItem` takes its headline as
+  `content`. Compared with screenshots of the old build on the phone: rows within a dp or two, the find bar identical.
+- **Find on page** (#187, #198, #200): `ThreadFindBar` was given `::step`, a reference to a local function; such
+  references are equal, so Compose kept the first, which held the empty matches and the index state from when find
+  opened (Next did nothing in the scroll reader since at least v1.10). Both readers now keep the current match by reply
+  id (`stepMatch`). `FindInPost.kt`: each `MarkedText` reports its current mark and the post brings the topmost into
+  view once per `FindStep`. The scroll reader's find follows the reader filter. Two modules both defined
+  `find_none_on_page` (the thread bar showed "%1$s"): renamed, and `ResourceClashTest` catches the next one.
+  `MainActivity` is `adjustResize`, with `KeyboardAwareInsets` on screens that take typing.
+- **Name tap target** (#187): the name's clickable reaches 14 dp above and below and is 48 dp wide, laid out as the
+  text only.
+- **Notifications** (#189, #196, #200; plan `docs/plans/notification-posts.md`): in the foreground (`AppVisits`), a
+  check posts only what is new, silently, and a sync only takes away; every notification carries `EXTRA_SHOWN`, so a
+  re-post of what already shows is skipped in the background too (Martin's report, Whirl thread reply 76937234).
+  `keepInSync` reads the Unread list under the posting lock. A rejected button posts its threads again.
+  `CheckAlarm` checks its PendingIntent still exists (a force stop removes it).
+- **New posts in notifications** (#190, #191, #196): `Settings.notifyPosts` is a `Choice` (DEFAULT, ON, OFF;
+  `NOTIFY_POSTS_DEFAULT` false), so an explicit off survives a later default of on. `NewPostsFetcher` loads the last
+  page of up to 5 alerting threads (20 s, stops on 429, maintenance, challenge or network), newest 5 posts;
+  `PostBody.notificationText()`. Per-thread `MessagingStyle` with "+N earlier" in the sub text; summary lines
+  "Thread — Poster: text"; a public version for lock screens set to hide sensitive content. Check history: "posts 2/3".
+- **Code review** (#193, `docs/reviews/2026-11-30-since-v1.7.md`): 19 agents over everything since v1.7.0, 32 verified
+  findings (12 medium, 20 low), all fixed with regression tests in #194–#198 and #200.
+- **Settings file** (#194): settings move to `settings_v2.preferences_pb` (`MoveSettingsOver`, an allowlist of setting
+  keys), so the v1.8 file that may still hold the key is backed up only end-to-end encrypted (28–30) or not at all
+  (26–27). DataStore files get corruption handlers. Restoring a v1.9/v1.10 backup on API 26–27 no longer restores
+  settings.
+- **Archive reader** (#195, #201): `fetched_at` means last fetched or opened; refresh at an earlier page still adds new
+  posts; eviction leaves the open thread out. An archive lagging the thread is filled from up to 4 thread pages;
+  further behind, the end row says "N newer posts are not in the archive yet" (GTA VI: archive at #6235, thread at
+  #6304).
+- **Writer** (#197): quoted spans inside lists, tables and spoilers left out; `https://https://` collapsed; a writer
+  coming back on screen takes the stored draft; Undo of a deleted draft never overwrites newer text.
+- `promote.yml` takes optional production notes (#184), used for v1.10.3 (production users came from 1.9).
+
 ## v1.10.3
 - **Copy and select post text** (#181): Copy text and Select text in a post's menu (not on hidden or empty posts).
   Posts stay unselectable in place, since a long press opens the menu; Select text is a dialog with the post as plain

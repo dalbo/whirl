@@ -121,31 +121,21 @@ and chat bubbles pop up).
   `docs/plans/settings-backup.md` Part 2; history in `docs/history.md`). Not checked on the phone: TalkBack, 200 % font,
   landscape, two panes (`docs/device-checklist.md` v1.10). Ideas from it: quoting a selection, styling as typed, a
   length counter once the reply box's limit is known, a new thread from the writer (plan §9).
-- **Notifications with the posts** (idea, 2026-11-12): today a check makes one API call (`get=watched`) and never
-  loads a thread page. Fetching the page with the first unread post would let a notification expand to the next
-  unread post or the recent posters' names, let mute become a filter (only these users, only when OP or a moderator
-  posts, ...), and make the thread open instantly and offline from the notification. What we know:
-  - The site has no ETag or Last-Modified, ignores `If-Modified-Since` (200 every time, `cf-cache-status: DYNAMIC`;
-    checked on a thread page 2026-11-12), and a page is about 90 KB before compression. The API is the change
-    detector instead: fetch a page only when a watched thread's last post date moved, and only the page holding the
-    new posts.
-  - Page fetches go through the website (Cloudflare), unlike the API, and a background check cannot show a challenge;
-    a failed fetch must fall back to today's notification.
-  - Keep the behaviour the same on mobile data and Wi-Fi when it changes what you see or what alerts you (filters,
-    expanded text); only cache-and-speed extras (more pages, offline copies) may wait for Wi-Fi. Data Saver and the
-    background-data restriction already hold the whole check back.
-  - Unknown: how many threads people watch and how often they alert, so the data cost per day.
+- **v1.11: new posts in notifications, find, review fixes** (release PR 2026-12-01; plan
+  `docs/plans/notification-posts.md`, review `docs/reviews/2026-11-30-since-v1.7.md`, history in `docs/history.md`).
+  Show new posts is off by default (`Settings.NOTIFY_POSTS_DEFAULT`): before turning it on for everyone, ask
+  Whirlpool's moderators, since it fetches thread pages in the background. Settings now live in
+  `settings_v2.preferences_pb` (#194); the old `settings.preferences_pb` is emptied on first start and backed up only
+  encrypted. Not checked on the phone yet: the `bmgr` backup and restore of the new file, the lock screen, tapping from
+  the cache offline, the "not in the archive yet" row, TalkBack (`docs/device-checklist.md` v1.11). Martin's report
+  (Whirl thread reply 76937234) should be gone: ask him after the release. Ideas left from the old note: mute as a
+  filter (only these users, only OP or moderators), more pages on Wi-Fi only.
 - **Guest mode** (idea, `docs/plans/guest.md`): browse public pages with no API key. Ask the moderators first.
 - Waiting on others: Whirlpool's moderators (gates the community posts, `docs/community.md`, and the F-Droid merge
   request, `docs/fdroid/`).
-- **Next release: the Compose BOM** (#168, 2026.09.00 → 2026.11.01, Compose 1.13), deferred from v1.10 to test on its
-  own. It needs `compileSdk` 37.1, and two deprecations fail the build: `InputField` (`core/ui/.../Find.kt:143`) and the
-  `Slider` overload (`core/ui/.../PagePicker.kt:41`, wants `SliderState`). Check the find bar and the page picker on the
-  phone. AGP 9.5.2 (#170, closed by Dependabot in error) can go with it.
 - Housekeeping: targetSdk 37 before August 2027; Google developer verification (2027). Reproducibility is checked
   automatically after each release and on build-changing PRs (`docs/fdroid/README.md`).
-- Small: the poster's name is a tap target under 48 dp; find scrolls to the post, not the match; linked images; an
-  app widget.
+- Small: linked images; an app widget.
 - Unknowns:
   - `get=recent` when not empty: assumed to have the `THREADS` shape; the Recent screen must cope with it failing as
     `Drift`.

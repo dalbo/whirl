@@ -2,6 +2,17 @@
 
 Release notes for each tag are taken from the matching `## vX.Y.Z` section below by the release workflow.
 
+## v1.11.0
+New posts in your notifications, Find on page that finds the words, and fixes from a full code review.
+- New, and off unless you turn it on: Settings › Notifications › Show new posts in notifications. When a watched thread gets new replies, Whirl fetches its newest page and shows the posts in the notification: one per thread reads like a chat, with each poster's name and what they wrote (quotes left out, spoilers hidden); the single notification lists the newest poster in each thread. Tapping opens the thread straight away, even offline. Your lock screen shows the posts only if Android is set to show all notification content.
+- Notifications stay quiet while Whirl is open: new replies arrive without sound or a pop-up, and reading a thread in the app only ever takes notifications away, never posts one again.
+- Find on page: Next and Previous work again in the one-scroll reader, and count properly in pages. A match far down a long post is brought into view, not just the post's top. Find follows the reader's filter, and "Nothing on this page matches" no longer shows a placeholder.
+- The one-scroll reader shows posts Whirlpool's archive has not caught up with yet, and says when the archive is too far behind.
+- The poster's name is easier to tap.
+- The keyboard no longer pushes the find bar off the screen.
+- Writer: quotes of lists and tables are tidy, a pasted link no longer doubles its "https://", and the draft stays in step when it is open in two places.
+- Backup: settings move to a new file, so an API key from before v1.9 can never be backed up without encryption.
+
 ## v1.10.3
 Copy a post's text, and capitals in the post writer.
 - A post's menu has Copy text, and Select text to copy just part of it. Quotes, lists and tables come out as readable text.
