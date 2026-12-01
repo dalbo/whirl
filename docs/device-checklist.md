@@ -14,9 +14,17 @@ Pixel 9 Pro XL, Android 17, debug builds of main as the PRs merged (2026-11-30).
   posts" in the sub text; the New posts marker; the archive filled from thread pages (GTA VI #6236–#6310).
 - [ ] Lock screen, with the debug app's notifications set to hide sensitive content: the thread and its count only.
 - [ ] Tap a notification with posts in flight mode: the thread opens from the cache.
-- [ ] Settings moved to `settings_v2`: `adb shell bmgr backupnow au.howesthat.whirl.debug`, uninstall, install (Auto
+- [x] Settings moved to `settings_v2`: `adb shell bmgr backupnow au.howesthat.whirl.debug`, uninstall, install (Auto
   Backup restores): theme, favourites, mutes and the key come back, and no setup screen. Then the same over a v1.10.3
   build, installed first and set up, to check the move from the old file.
+  2026-12-01, Google's transport, the release PR's build: the four DataStore files came back byte for byte (sha256,
+  key never printed) before the first start, and the first start left them as they were; Forums in Dark with both
+  favourites, signed in as whirl-app, Watched loading. Then v1.10.3 (built from its tag) installed fresh with its
+  data cleared, set up on the test account (Light, Laptops starred, checks every 30 minutes), and v1.11.0 installed
+  over it: `settings_v2` held `theme`, `notify_interval`, `watched_notify` and `moved_from_legacy_settings`, the old
+  `settings.preferences_pb` was 0 bytes, the key stayed in the account file; the screen was Light, Laptops starred,
+  30 min chosen. Backed up and restored from there: byte for byte again, then "Allow notifications?" (Android does
+  not restore the permission), as v1.9.
 - [ ] Upgrade over v1.10.3 (built from its tag) with a notification showing: it is posted again once, silently, and
   never after.
 - [ ] The scroll reader's "N newer posts are not in the archive yet" row, on a thread whose archive is more than 4
