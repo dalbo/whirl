@@ -108,7 +108,7 @@ jobs:
         if: steps.play.outputs.upload == 'true'
         # v3.0.0, pinned by commit because it mints the Play credentials. Short-lived token for the service account,
         # allowed only for this repository's version tags (attribute condition on the provider; docs/play-console.md §7).
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
         with:
           workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
           service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
